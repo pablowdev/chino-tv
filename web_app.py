@@ -481,7 +481,7 @@ def prepare_and_authorize(handler, srv, path):
 
     if path in PUBLIC_PATHS:
         return path
-    if path == "/estado" and not is_remote_request(handler):
+    if path in ("/estado", "/api/web/local/pairing-token") and not is_remote_request(handler):
         return path
 
     ok, _via = check_auth(handler, srv)
@@ -1184,6 +1184,16 @@ def handle_get(handler, srv, path):
         })
         return True
 
+    if path == "/api/web/local/pairing-token":
+        if is_remote_request(handler):
+            handler.send(403, '{"error":"Solo disponible desde esta PC"}')
+            return True
+        seg = ensure_auto_pairing_security(srv.DATOS, active=True)
+        if hasattr(srv, "_cfg") and isinstance(srv._cfg, dict):
+            srv._cfg["mtime"] = -1.0
+        handler.send_json({"ok": True, "token": seg["token_stremio"]})
+        return True
+
     if path == "/api/web/overview":
         handler.send_json(overview_data(srv, handler.base(), is_remote=is_remote_request(handler)))
         return True
@@ -1349,6 +1359,16 @@ def handle_post(handler, srv, path):
             {"ok": True},
             f"{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
         )
+        return True
+
+    if path == "/api/web/local/pairing-token":
+        if is_remote_request(handler):
+            handler.send(403, '{"error":"Solo disponible desde esta PC"}')
+            return True
+        seg = ensure_auto_pairing_security(srv.DATOS, active=True)
+        if hasattr(srv, "_cfg") and isinstance(srv._cfg, dict):
+            srv._cfg["mtime"] = -1.0
+        handler.send_json({"ok": True, "token": seg["token_stremio"]})
         return True
 
     if path == "/api/web/pair":

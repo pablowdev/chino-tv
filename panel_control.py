@@ -641,6 +641,14 @@ class ChinoTVPanel:
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
 
+    def _get_live_pairing_token(self) -> str:
+        """Obtiene el token QR directamente del servidor que esta atendiendo 127.0.0.1:7010."""
+        data = probe_http_json(f"http://127.0.0.1:{ADDON_PORT}/api/web/local/pairing-token", timeout=1.2)
+        if data and data.get("ok") and data.get("token"):
+            return str(data["token"]).strip()
+        web_app.ensure_auto_pairing_security(str(DATOS), active=True)
+        return web_app.ensure_stremio_token(str(DATOS))
+
     def _start_tunnel(self, silent: bool = False) -> None:
         if self.tunnel_proc and self.tunnel_proc.poll() is None:
             return
@@ -654,11 +662,11 @@ class ChinoTVPanel:
                 )
             return
 
-        # Activar proteccion automatica por token QR (sin claves que el usuario tenga que escribir)
-        web_app.ensure_auto_pairing_security(str(DATOS), active=True)
-
         if not is_port_open(ADDON_PORT):
             self._start_addon_if_needed(silent=True)
+
+        # Activar proteccion automatica por token QR en el servidor vivo (o local si aun arranca)
+        self._get_live_pairing_token()
 
         self.tunnel_preparing = True
         self.tunnel_url = None
@@ -746,7 +754,7 @@ class ChinoTVPanel:
         if not base:
             return "", caption
         if self.tunnel_url:
-            tok = web_app.ensure_stremio_token(str(DATOS))
+            tok = self._get_live_pairing_token()
             return f"{base}/pair?k={urllib.parse.quote(tok, safe='')}", caption
         return f"{base}/app/", caption
 
@@ -813,10 +821,9 @@ class ChinoTVPanel:
         base, _ = self._active_base_url()
         if not base:
             base = f"http://127.0.0.1:{ADDON_PORT}"
-        seg = (read_config().get("seguridad") or {})
         stremio_base = base
-        if seg.get("activa"):
-            tok = web_app.ensure_stremio_token(str(DATOS))
+        if self.tunnel_url:
+            tok = self._get_live_pairing_token()
             stremio_base = f"{base}/t/{tok}"
         install_url = f"{stremio_base}/instalar"
 
