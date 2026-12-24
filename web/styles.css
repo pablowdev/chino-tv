@@ -212,6 +212,7 @@ input[type="text"], input[type="url"], input[type="search"], select {
 }
 input:focus, select:focus { border-color: var(--blue); }
 .select-sm { width: auto; padding: 6px 10px; font-size: 0.82rem; border-radius: 8px; }
+.select-xs { padding: 4px 8px; font-size: 0.78rem; border-radius: 7px; }
 
 .btn {
   display: inline-flex;
@@ -616,8 +617,14 @@ input:focus, select:focus { border-color: var(--blue); }
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px 8px;
   margin-top: 10px;
+}
+.quick-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
 }
 
 /* Triple Subtitle Stage */

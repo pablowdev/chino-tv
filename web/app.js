@@ -309,7 +309,7 @@
     mode: localStorage.getItem("chinotv_mode") || "completo",
     toneColors: localStorage.getItem("chinotv_colors") !== "0",
     fontSize: localStorage.getItem("chinotv_size") || "md",
-    subPlace: localStorage.getItem("chinotv_sub_place") || (localStorage.getItem("chinotv_overlay") === "1" ? "both" : "below"),
+    subPlace: localStorage.getItem("chinotv_sub_place_v2") || "overlay",
     overlayPos: localStorage.getItem("chinotv_overlay_pos") === "top" ? "top" : "bottom",
     vocab: null,
     hskFilter: "all",
@@ -1413,7 +1413,7 @@
       const btn = e.target.closest("[data-sub-place]");
       if (!btn) return;
       state.subPlace = btn.dataset.subPlace;
-      localStorage.setItem("chinotv_sub_place", state.subPlace);
+      localStorage.setItem("chinotv_sub_place_v2", state.subPlace);
       applyStudyPrefs();
     });
     $("overlayPosBtn").addEventListener("click", () => {

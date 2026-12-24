@@ -106,75 +106,112 @@
     },
   };
 
-  // Subtitulos sincronizados al audio real de demo.mp4 (0.0s .. 18.2s)
+  // Subtitulos sincronizados al audio real de demo.mp4 (Chongqing 3D, 0.0s .. 20.2s)
   const CUES = [
     {
       start: 0.0,
-      end: 3.45,
-      es: "Ahora son las 7 de la mañana",
-      en: "It's 7 in the morning now",
+      end: 1.85,
+      es: "Les voy a mostrar algo",
+      en: "Let me show you something",
       words: [
-        { hz: "现在", py: '<span class="t4">xiàn</span><span class="t4">zài</span>', hsk: "HSK 1", es: "ahora", en: "now" },
-        { hz: "是", py: '<span class="t4">shì</span>', hsk: "HSK 1", es: "ser", en: "to be" },
-        { hz: "早上", py: '<span class="t3">zǎo</span><span class="t5">shang</span>', hsk: "HSK 2", es: "mañana (temprano)", en: "morning" },
-        { hz: "七点", py: '<span class="t1">qī</span> <span class="t3">diǎn</span>', hsk: "HSK 1", es: "las siete", en: "7 o'clock" },
+        { hz: "给", py: '<span class="t3">gěi</span>', hsk: "HSK 1", es: "a / para", en: "to / for" },
+        { hz: "大家", py: '<span class="t4">dà</span><span class="t1">jiā</span>', hsk: "HSK 2", es: "todos / ustedes", en: "everyone" },
+        { hz: "展示", py: '<span class="t3">zhǎn</span><span class="t4">shì</span>', hsk: "HSK 5", es: "mostrar / exhibir", en: "to show / display" },
+        { hz: "一下", py: '<span class="t2">yí</span><span class="t4">xià</span>', hsk: "HSK 1", es: "un momento / un poco", en: "for a moment / a bit" },
       ],
     },
     {
-      start: 3.5,
-      end: 6.1,
-      es: "Me acabo de levantar",
-      en: "I just woke up",
+      start: 1.9,
+      end: 4.75,
+      es: "Desde acá parece el primer piso, ¿no?",
+      en: "From here it looks just like the 1st floor, right?",
       words: [
-        { hz: "我", py: '<span class="t3">wǒ</span>', hsk: "HSK 1", es: "yo", en: "I / me" },
-        { hz: "刚", py: '<span class="t1">gāng</span>', hsk: "HSK 3", es: "recién / acabar de", en: "just now" },
-        { hz: "起床", py: '<span class="t3">qǐ</span><span class="t2">chuáng</span>', hsk: "HSK 2", es: "levantarse", en: "to get up / wake up" },
-      ],
-    },
-    {
-      start: 6.4,
-      end: 12.15,
-      es: "Primero, hago lo de todos los días",
-      en: "First, I do the usual everyday things",
-      words: [
-        { hz: "首先", py: '<span class="t3">shǒu</span><span class="t1">xiān</span>', hsk: "HSK 4", es: "primero / antes que nada", en: "first of all" },
+        { hz: "你", py: '<span class="t3">nǐ</span>', hsk: "HSK 1", es: "vos / tú", en: "you" },
+        { hz: "从", py: '<span class="t2">cóng</span>', hsk: "HSK 2", es: "desde", en: "from" },
+        { hz: "这里", py: '<span class="t4">zhè</span><span class="t3">lǐ</span>', hsk: "HSK 1", es: "acá / aquí", en: "here" },
+        { hz: "看", py: '<span class="t4">kàn</span>', hsk: "HSK 1", es: "mirar / ver", en: "to look / see" },
         { hz: "，", punct: true },
-        { hz: "还是", py: '<span class="t2">hái</span><span class="t4">shì</span>', hsk: "HSK 2", es: "como siempre / todavía", en: "still / as usual" },
-        { hz: "做", py: '<span class="t4">zuò</span>', hsk: "HSK 1", es: "hacer", en: "to do" },
-        { hz: "那些", py: '<span class="t4">nà</span><span class="t1">xiē</span>', hsk: "HSK 1", es: "esas / aquellos", en: "those" },
-        { hz: "每天", py: '<span class="t3">měi</span><span class="t1">tiān</span>', hsk: "HSK 2", es: "todos los días", en: "every day" },
-        { hz: "必须", py: '<span class="t4">bì</span><span class="t1">xū</span>', hsk: "HSK 3", es: "tener que / deber", en: "must / have to" },
-        { hz: "做", py: '<span class="t4">zuò</span>', hsk: "HSK 1", es: "hacer", en: "to do" },
-        { hz: "的", py: '<span class="t5">de</span>', hsk: "HSK 1", es: "(partícula)", en: "(modifier particle)" },
-        { hz: "事", py: '<span class="t4">shì</span>', hsk: "HSK 1", es: "cosas / asuntos", en: "things / matters" },
+        { hz: "这", py: '<span class="t4">zhè</span>', hsk: "HSK 1", es: "esto", en: "this" },
+        { hz: "完全", py: '<span class="t2">wán</span><span class="t2">quán</span>', hsk: "HSK 4", es: "totalmente / por completo", en: "completely" },
+        { hz: "是", py: '<span class="t4">shì</span>', hsk: "HSK 1", es: "ser", en: "to be" },
+        { hz: "一楼", py: '<span class="t1">yī</span><span class="t2">lóu</span>', hsk: "HSK 2", es: "primer piso / planta baja", en: "first floor / ground floor" },
+        { hz: "对不对", py: '<span class="t4">duì</span><span class="t5">bu</span><span class="t4">duì</span>', hsk: "HSK 1", es: "¿verdad? / ¿no?", en: "right? / isn't it?" },
+        { hz: "？", punct: true },
       ],
     },
     {
-      start: 12.2,
-      end: 13.95,
-      es: "Lavarme los dientes",
-      en: "Brush my teeth",
+      start: 4.8,
+      end: 7.9,
+      es: "Todos estos rascacielos suben desde acá",
+      en: "All these skyscrapers rise right up from here",
       words: [
-        { hz: "刷牙", py: '<span class="t1">shuā</span><span class="t2">yá</span>', hsk: "HSK 3", es: "lavarse los dientes", en: "to brush teeth" },
+        { hz: "这么", py: '<span class="t4">zhè</span><span class="t5">me</span>', hsk: "HSK 2", es: "tan / así de", en: "so / this much" },
+        { hz: "多", py: '<span class="t1">duō</span>', hsk: "HSK 1", es: "muchos", en: "many" },
+        { hz: "高楼", py: '<span class="t1">gāo</span><span class="t2">lóu</span>', hsk: "HSK 3", es: "edificio alto / rascacielos", en: "high-rise / skyscraper" },
+        { hz: "都", py: '<span class="t1">dōu</span>', hsk: "HSK 1", es: "todos", en: "all" },
+        { hz: "是", py: '<span class="t4">shì</span>', hsk: "HSK 1", es: "ser", en: "to be" },
+        { hz: "从", py: '<span class="t2">cóng</span>', hsk: "HSK 2", es: "desde", en: "from" },
+        { hz: "这里", py: '<span class="t4">zhè</span><span class="t3">lǐ</span>', hsk: "HSK 1", es: "acá / aquí", en: "here" },
+        { hz: "拔地而起", py: '<span class="t2">bá</span><span class="t4">dì</span><span class="t2">ér</span><span class="t3">qǐ</span>', hsk: "HSK 6", es: "alzarse desde el suelo", en: "rise straight from the ground" },
+        { hz: "的", py: '<span class="t5">de</span>', hsk: "HSK 1", es: "(partícula)", en: "(emphasis particle)" },
       ],
     },
     {
-      start: 14.0,
-      end: 15.45,
-      es: "Lavarme la cara",
-      en: "Wash my face",
+      start: 7.95,
+      end: 10.65,
+      es: "Pero lo más increíble es girar hacia acá, vení",
+      en: "But the most amazing part is turning over here, come",
       words: [
-        { hz: "洗脸", py: '<span class="t3">xǐ</span><span class="t3">liǎn</span>', hsk: "HSK 2", es: "lavarse la cara", en: "to wash one's face" },
+        { hz: "但是", py: '<span class="t4">dàn</span><span class="t4">shì</span>', hsk: "HSK 2", es: "pero", en: "but" },
+        { hz: "最", py: '<span class="t4">zuì</span>', hsk: "HSK 2", es: "el más", en: "most" },
+        { hz: "神奇", py: '<span class="t2">shén</span><span class="t2">qí</span>', hsk: "HSK 5", es: "increíble / mágico", en: "amazing / magical" },
+        { hz: "的", py: '<span class="t5">de</span>', hsk: "HSK 1", es: "lo (que)", en: "(nominalizer)" },
+        { hz: "是", py: '<span class="t4">shì</span>', hsk: "HSK 1", es: "es", en: "is" },
+        { hz: "往", py: '<span class="t3">wǎng</span>', hsk: "HSK 2", es: "hacia", en: "towards" },
+        { hz: "这边", py: '<span class="t4">zhè</span><span class="t1">biān</span>', hsk: "HSK 2", es: "por acá / este lado", en: "this side / over here" },
+        { hz: "转", py: '<span class="t3">zhuǎn</span>', hsk: "HSK 4", es: "girar / doblar", en: "to turn" },
+        { hz: "一下", py: '<span class="t2">yí</span><span class="t4">xià</span>', hsk: "HSK 1", es: "un poco", en: "a bit" },
+        { hz: "，", punct: true },
+        { hz: "来", py: '<span class="t2">lái</span>', hsk: "HSK 1", es: "vení / venir", en: "come" },
       ],
     },
     {
-      start: 15.5,
-      end: 18.3,
-      es: "Y después maquillarme",
-      en: "And then put on makeup",
+      start: 10.7,
+      end: 13.3,
+      es: "Vení a mirar acá de cerca",
+      en: "Come take a close look right here",
       words: [
-        { hz: "然后", py: '<span class="t2">rán</span><span class="t4">hòu</span>', hsk: "HSK 3", es: "después / luego", en: "and then" },
-        { hz: "化妆", py: '<span class="t4">huà</span><span class="t1">zhuāng</span>', hsk: "HSK 5", es: "maquillarse", en: "to put on makeup" },
+        { hz: "到", py: '<span class="t4">dào</span>', hsk: "HSK 2", es: "hasta / llegar a", en: "to / up to" },
+        { hz: "这个", py: '<span class="t4">zhè</span><span class="t5">ge</span>', hsk: "HSK 1", es: "este / esto", en: "this" },
+        { hz: "跟前", py: '<span class="t1">gēn</span><span class="t2">qián</span>', hsk: "HSK 6", es: "justo enfrente / de cerca", en: "right in front / close up" },
+        { hz: "看一看", py: '<span class="t4">kàn</span> <span class="t2">yí</span> <span class="t4">kàn</span>', hsk: "HSK 1", es: "echar un vistazo", en: "take a look" },
+      ],
+    },
+    {
+      start: 13.35,
+      end: 16.5,
+      es: "En realidad acá es el piso 23",
+      en: "This is actually the 23rd floor",
+      words: [
+        { hz: "这里", py: '<span class="t4">zhè</span><span class="t3">lǐ</span>', hsk: "HSK 1", es: "acá / aquí", en: "here" },
+        { hz: "其实", py: '<span class="t2">qí</span><span class="t2">shí</span>', hsk: "HSK 3", es: "en realidad / de hecho", en: "actually / in fact" },
+        { hz: "是", py: '<span class="t4">shì</span>', hsk: "HSK 1", es: "es", en: "is" },
+        { hz: "二十三", py: '<span class="t4">èr</span><span class="t2">shí</span><span class="t1">sān</span>', hsk: "HSK 1", es: "veintitrés (23)", en: "twenty-three (23)" },
+        { hz: "层", py: '<span class="t2">céng</span>', hsk: "HSK 3", es: "piso / planta", en: "floor / story" },
+      ],
+    },
+    {
+      start: 16.55,
+      end: 20.5,
+      es: "Mirá lo altos que son los edificios de abajo",
+      en: "Look how tall those buildings are below",
+      words: [
+        { hz: "看", py: '<span class="t4">kàn</span>', hsk: "HSK 1", es: "mirá / mirar", en: "look" },
+        { hz: "那个", py: '<span class="t4">nà</span><span class="t5">ge</span>', hsk: "HSK 1", es: "ese / aquel", en: "that" },
+        { hz: "下面", py: '<span class="t4">xià</span><span class="t4">miàn</span>', hsk: "HSK 1", es: "abajo", en: "below / underneath" },
+        { hz: "楼", py: '<span class="t2">lóu</span>', hsk: "HSK 2", es: "edificio", en: "building" },
+        { hz: "有", py: '<span class="t3">yǒu</span>', hsk: "HSK 1", es: "tener (medida)", en: "to be (as tall as)" },
+        { hz: "多高", py: '<span class="t1">duō</span> <span class="t1">gāo</span>', hsk: "HSK 2", es: "qué tan alto", en: "how tall / how high" },
       ],
     },
   ];
@@ -300,7 +337,7 @@
 
   const video = $("demoVideo");
   function updateSync() {
-    const dur = video.duration || 18.2;
+    const dur = video.duration || 20.2;
     const pct = Math.min(100, Math.max(0, (video.currentTime / dur) * 100));
     $("demoProgressFill").style.width = `${pct}%`;
     const idx = cueForTime(video.currentTime);
@@ -343,7 +380,7 @@
   $("demoProgressTrack").addEventListener("click", (e) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const frac = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
-    const dur = video.duration || 18.2;
+    const dur = video.duration || 20.2;
     video.currentTime = frac * dur;
     updateSync();
   });
