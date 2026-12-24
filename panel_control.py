@@ -1,10 +1,10 @@
 """
 Chino TV — Panel de Control único para Windows.
 
-Centraliza todo en una ventana simple (sin consola negra):
-- Estado en vivo del servidor Web/Stremio (127.0.0.1:7010) y del descargador HD local (127.0.0.1:8766).
-- Configuración rápida: navegador para sesión de YouTube, carpeta de videos y clave personal de acceso.
-- Código QR y enlace para abrir en el celular (red privada si existe, o túnel HTTPS opcional).
+Centraliza todo en una ventana simple:
+- Estado en vivo de Chino TV (127.0.0.1:7010) y del descargador HD local (127.0.0.1:8766).
+- Configuración rápida: navegador para YouTube, carpeta de videos y clave personal de acceso.
+- Código QR y enlace para abrir en el celular (acceso directo HTTPS opcional con clave personal).
 """
 import ctypes
 import json
@@ -16,9 +16,7 @@ import socket
 import subprocess
 import sys
 import threading
-import time
 import tkinter as tk
-import urllib.parse
 import urllib.request
 import webbrowser
 from pathlib import Path
@@ -67,6 +65,28 @@ def enable_dpi() -> None:
             pass
 
 
+def enable_dark_titlebar(win: tk.Tk | tk.Toplevel) -> None:
+    try:
+        win.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(win.winfo_id()) or win.winfo_id()
+        val = ctypes.c_int(1)
+        dwm = ctypes.windll.dwmapi.DwmSetWindowAttribute
+        if dwm(hwnd, 20, ctypes.byref(val), ctypes.sizeof(val)) != 0:
+            dwm(hwnd, 19, ctypes.byref(val), ctypes.sizeof(val))
+    except Exception:
+        pass
+
+
+def apply_window_icon(win: tk.Tk | tk.Toplevel) -> None:
+    for cand in (HERE / "instalador" / "chino-tv.ico", DATOS / "instalador" / "chino-tv.ico"):
+        if cand.is_file():
+            try:
+                win.iconbitmap(str(cand))
+                return
+            except Exception:
+                pass
+
+
 def read_config() -> dict:
     p = DATOS / "config.json"
     if not p.is_file():
@@ -108,37 +128,11 @@ def is_port_open(port: int) -> bool:
         return False
 
 
-def detect_tailscale_url(port: int = ADDON_PORT) -> str | None:
-    """Detecta si Tailscale Serve ya expone el puerto local del addon."""
-    ts = shutil.which("tailscale")
-    if not ts:
-        return None
-    try:
-        out = subprocess.check_output(
-            [ts, "serve", "status"],
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            timeout=3,
-        )
-        cur_url = None
-        for line in out.splitlines():
-            m = re.match(r"^(https://[^\s]+)", line.strip())
-            if m:
-                cur_url = m.group(1).rstrip("/")
-            elif cur_url and f"127.0.0.1:{port}" in line:
-                return cur_url
-    except Exception:
-        pass
-    return None
-
-
 def find_cloudflared() -> str | None:
     for local_cand in (
         HERE / "herramientas" / "cloudflared.exe",
         DATOS / "herramientas" / "cloudflared.exe",
-        Path(os.environ.get("LOCALAPPDATA", "")) / "ChinoTV" / "bin" / "cloudflared.exe",
+        Path(os.environ.get("LOCALAPPDATA", "")) / "ChinoTV" / "herramientas" / "cloudflared.exe",
     ):
         if local_cand.is_file():
             return str(local_cand)
@@ -162,13 +156,13 @@ def find_cloudflared() -> str | None:
 
 
 def find_python_for_downloader() -> str:
-    """Usa Python 3.14 si existe (tiene zhconv en la PC original); si no, el venv creado por el instalador."""
-    py314 = Path(r"C:\Python314\python.exe")
-    if py314.is_file():
-        return str(py314)
+    """Usa el venv de Chino TV si existe (trae zhconv); si no, Python del sistema."""
     venv_py = HERE / "venv" / "Scripts" / "python.exe"
     if venv_py.is_file():
         return str(venv_py)
+    py314 = Path(r"C:\Python314\python.exe")
+    if py314.is_file():
+        return str(py314)
     return shutil.which("python") or sys.executable
 
 
@@ -197,7 +191,7 @@ def kill_proc(proc: subprocess.Popen | None) -> None:
             pass
 
 
-def draw_qr_on_canvas(canvas: tk.Canvas, url: str, pad: int = 14) -> None:
+def draw_qr_on_canvas(canvas: tk.Canvas, url: str, pad: int = 12) -> None:
     canvas.delete("all")
     w = int(canvas["width"])
     h = int(canvas["height"])
@@ -227,15 +221,18 @@ class ChinoTVPanel:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("Chino TV")
-        self.root.geometry("880x580")
-        self.root.minsize(820, 540)
         self.root.configure(bg=BG)
+        apply_window_icon(self.root)
+
+        try:
+            self.dpi_scale = max(1.0, float(self.root.winfo_fpixels("1i")) / 96.0)
+        except Exception:
+            self.dpi_scale = 1.0
 
         self.addon_proc: subprocess.Popen | None = None
         self.dl_proc: subprocess.Popen | None = None
         self.tunnel_proc: subprocess.Popen | None = None
         self.tunnel_url: str | None = None
-        self.tailscale_url: str | None = detect_tailscale_url()
         self.last_qr_url: str = ""
         self.session_pin_plain: str = ""
 
@@ -243,13 +240,31 @@ class ChinoTVPanel:
         self.folder_var = tk.StringVar(value=default_videos_folder())
         self.sec_active_var = tk.BooleanVar(value=bool((read_config().get("seguridad") or {}).get("activa")))
         self.url_var = tk.StringVar(value=f"http://127.0.0.1:{ADDON_PORT}/app/")
-        self.qr_caption_var = tk.StringVar(value="Escaneá con tu celular")
+        self.qr_caption_var = tk.StringVar(value="Activá el acceso para abrir desde tu celular")
         self.key_display_var = tk.StringVar(value="")
 
         self._build_ui()
+        self._fit_window()
+        enable_dark_titlebar(self.root)
         self._refresh_key_label()
         self._poll_status()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+
+    def _s(self, px: int) -> int:
+        return max(1, int(round(px * self.dpi_scale)))
+
+    def _fit_window(self) -> None:
+        self.root.update_idletasks()
+        req_w = max(self._s(880), self.root.winfo_reqwidth() + self._s(24))
+        req_h = max(self._s(580), self.root.winfo_reqheight() + self._s(20))
+        scr_w = self.root.winfo_screenwidth()
+        scr_h = self.root.winfo_screenheight()
+        w = min(req_w, max(640, scr_w - 60))
+        h = min(req_h, max(480, scr_h - 80))
+        x = max(0, (scr_w - w) // 2)
+        y = max(0, (scr_h - h) // 2)
+        self.root.geometry(f"{w}x{h}+{x}+{y}")
+        self.root.minsize(min(w, self._s(820)), min(h, self._s(540)))
 
     def _load_cookie_mode(self) -> str:
         saved = (read_config().get("descargador") or {}).get("cookie_mode")
@@ -261,23 +276,48 @@ class ChinoTVPanel:
             style.theme_use("clam")
         except Exception:
             pass
-        style.configure("TCombobox", fieldbackground="#0d131f", background=CARD_2, foreground=TEXT, arrowcolor=TEXT)
+        style.configure(
+            "Dark.TCombobox",
+            fieldbackground="#0d131f",
+            background=CARD_2,
+            foreground=TEXT,
+            arrowcolor=TEXT,
+            bordercolor=BORDER,
+            lightcolor=BORDER,
+            darkcolor=BORDER,
+            padding=4,
+        )
+        style.map(
+            "Dark.TCombobox",
+            fieldbackground=[("readonly", "#0d131f"), ("focus", "#0d131f")],
+            foreground=[("readonly", TEXT), ("focus", TEXT)],
+            selectbackground=[("readonly", "#0d131f")],
+            selectforeground=[("readonly", TEXT)],
+            background=[("active", "#28354e"), ("readonly", CARD_2)],
+        )
+        self.root.option_add("*TCombobox*Listbox*Background", "#0d131f")
+        self.root.option_add("*TCombobox*Listbox*Foreground", TEXT)
+        self.root.option_add("*TCombobox*Listbox*selectBackground", ACCENT)
+        self.root.option_add("*TCombobox*Listbox*selectForeground", "#ffffff")
 
-        wrap = tk.Frame(self.root, bg=BG, padx=20, pady=16)
+        wrap = tk.Frame(self.root, bg=BG, padx=self._s(20), pady=self._s(16))
         wrap.pack(fill=tk.BOTH, expand=True)
 
-        # Header + Status pills
+        # Header
         head = tk.Frame(wrap, bg=BG)
-        head.pack(fill=tk.X, pady=(0, 14))
+        head.pack(fill=tk.X, pady=(0, self._s(12)))
 
         brand = tk.Frame(head, bg=BG)
         brand.pack(side=tk.LEFT)
-        badge = tk.Label(brand, text="中", bg=ACCENT, fg="#ffffff", font=("Microsoft YaHei", 13, "bold"), width=3, pady=3)
-        badge.pack(side=tk.LEFT, padx=(0, 10))
-        tk.Label(brand, text="Chino TV", bg=BG, fg=TEXT, font=("Segoe UI", 13, "bold")).pack(side=tk.LEFT)
+        badge = tk.Label(
+            brand, text="中", bg=ACCENT, fg="#ffffff",
+            font=("Microsoft YaHei", 13, "bold"), width=3, pady=3,
+        )
+        badge.pack(side=tk.LEFT, padx=(0, self._s(10)))
+        tk.Label(brand, text="Chino TV", bg=BG, fg=TEXT, font=("Segoe UI", 14, "bold")).pack(side=tk.LEFT)
 
         pills = tk.Frame(wrap, bg=BG)
-        pills.pack(fill=tk.X, pady=(0, 14))
+        pills.pack(fill=tk.X, pady=(0, self._s(14)))
 
         self.pill_web = self._make_pill(pills, "● Chino TV: iniciando...")
         self.pill_dl = self._make_pill(pills, "● Descargador HD: revisando...")
@@ -286,40 +326,50 @@ class ChinoTVPanel:
         # Two-column body
         body = tk.Frame(wrap, bg=BG)
         body.pack(fill=tk.BOTH, expand=True)
-        body.columnconfigure(0, weight=1, uniform="col")
-        body.columnconfigure(1, weight=1, uniform="col")
+        body.columnconfigure(0, weight=11, uniform="col")
+        body.columnconfigure(1, weight=10, uniform="col")
         body.rowconfigure(0, weight=1)
 
-        # Left column: Configuración rápida
-        left = tk.Frame(body, bg=CARD, highlightbackground=BORDER, highlightthickness=1, padx=16, pady=14)
-        left.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        # Left column: Configuración
+        left = tk.Frame(
+            body, bg=CARD, highlightbackground=BORDER, highlightthickness=1,
+            padx=self._s(16), pady=self._s(14),
+        )
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, self._s(10)))
 
-        tk.Label(left, text="Configuración", bg=CARD, fg=TEXT, font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(0, 10))
+        tk.Label(left, text="Configuración", bg=CARD, fg=TEXT, font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(0, self._s(10)))
 
         # YouTube browser session
         tk.Label(left, text="Navegador para YouTube", bg=CARD, fg=MUTED, font=("Segoe UI", 9)).pack(anchor="w")
-        cb = ttk.Combobox(left, textvariable=self.cookie_var, values=COOKIE_LABELS, state="readonly")
-        cb.pack(fill=tk.X, pady=(3, 10))
+        cb = ttk.Combobox(left, textvariable=self.cookie_var, values=COOKIE_LABELS, state="readonly", style="Dark.TCombobox")
+        cb.pack(fill=tk.X, pady=(self._s(4), self._s(12)))
         cb.bind("<<ComboboxSelected>>", lambda _e: self._save_cookie_mode())
 
         # Videos folder
         tk.Label(left, text="Carpeta de videos", bg=CARD, fg=MUTED, font=("Segoe UI", 9)).pack(anchor="w")
         f_row = tk.Frame(left, bg=CARD)
-        f_row.pack(fill=tk.X, pady=(3, 10))
-        tk.Entry(f_row, textvariable=self.folder_var, bg="#0d131f", fg=TEXT, insertbackground=TEXT, relief=tk.FLAT,
-                 highlightbackground=BORDER, highlightthickness=1).pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=5, padx=(0, 6))
-        self._btn(f_row, "Cambiar", self._choose_folder, bg=CARD_2).pack(side=tk.LEFT, padx=(0, 4))
-        self._btn(f_row, "Abrir", self._open_folder, bg=CARD_2).pack(side=tk.LEFT)
+        f_row.pack(fill=tk.X, pady=(self._s(4), self._s(12)))
+        self._btn(f_row, "Abrir", self._open_folder, bg=CARD_2).pack(side=tk.RIGHT)
+        self._btn(f_row, "Cambiar", self._choose_folder, bg=CARD_2).pack(side=tk.RIGHT, padx=(self._s(6), self._s(4)))
+        tk.Entry(
+            f_row, textvariable=self.folder_var, bg="#0d131f", fg=TEXT, insertbackground=TEXT, relief=tk.FLAT,
+            highlightbackground=BORDER, highlightthickness=1, font=("Segoe UI", 9),
+        ).pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=self._s(4))
 
         # Personal access password
-        sec_box = tk.Frame(left, bg=CARD_2, highlightbackground=BORDER, highlightthickness=1, padx=10, pady=10)
-        sec_box.pack(fill=tk.X, pady=(2, 12))
+        sec_box = tk.Frame(
+            left, bg=CARD_2, highlightbackground=BORDER, highlightthickness=1,
+            padx=self._s(12), pady=self._s(10),
+        )
+        sec_box.pack(fill=tk.X, pady=(0, self._s(12)))
         tk.Label(sec_box, text="Clave personal de acceso", bg=CARD_2, fg=MUTED, font=("Segoe UI", 9)).pack(anchor="w")
 
         k_row = tk.Frame(sec_box, bg=CARD_2)
-        k_row.pack(fill=tk.X, pady=(4, 6))
-        tk.Label(k_row, textvariable=self.key_display_var, bg=CARD_2, fg=TEXT, font=("Consolas", 11, "bold")).pack(side=tk.LEFT)
-        self._btn(k_row, "Cambiar clave", self._change_password, bg=CARD).pack(side=tk.RIGHT)
+        k_row.pack(fill=tk.X, pady=(self._s(5), self._s(6)))
+        self._btn(k_row, "Cambiar clave", self._change_password, bg=CARD).pack(side=tk.RIGHT, padx=(self._s(8), 0))
+        tk.Label(k_row, textvariable=self.key_display_var, bg=CARD_2, fg=TEXT, font=("Consolas", 10, "bold"), anchor="w").pack(
+            side=tk.LEFT, fill=tk.X, expand=True
+        )
 
         tk.Checkbutton(
             sec_box,
@@ -332,35 +382,44 @@ class ChinoTVPanel:
 
         # Downloader service toggle + main buttons
         svc_row = tk.Frame(left, bg=CARD)
-        svc_row.pack(fill=tk.X, pady=(0, 8))
+        svc_row.pack(fill=tk.X, pady=(0, self._s(8)))
         self.dl_btn = self._btn(svc_row, "Prender descargador HD", self._toggle_downloader, bg=CARD_2)
-        self.dl_btn.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 6))
+        self.dl_btn.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, self._s(6)))
         self.web_btn = self._btn(svc_row, "Iniciar Chino TV", self._start_addon_if_needed, bg=CARD_2)
         self.web_btn.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
-        self._btn(left, "Abrir Chino TV en esta PC", self._open_local_web, bg=ACCENT, fg="#ffffff", bold=True, pady=8).pack(fill=tk.X, pady=(4, 6))
+        self._btn(left, "Abrir Chino TV en esta PC", self._open_local_web, bg=ACCENT, fg="#ffffff", bold=True, pady=7).pack(
+            fill=tk.X, pady=(self._s(4), self._s(6))
+        )
         self._btn(left, "📺 Conectar Stremio en la TV", self._open_stremio_dialog, bg=CARD_2, pady=6).pack(fill=tk.X)
 
-        # Right column: QR & Remote access
-        right = tk.Frame(body, bg=CARD, highlightbackground=BORDER, highlightthickness=1, padx=16, pady=14)
-        right.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
+        # Right column: QR & Phone access
+        right = tk.Frame(
+            body, bg=CARD, highlightbackground=BORDER, highlightthickness=1,
+            padx=self._s(16), pady=self._s(14),
+        )
+        right.grid(row=0, column=1, sticky="nsew", padx=(self._s(10), 0))
 
-        tk.Label(right, text="Abrir en tu celular", bg=CARD, fg=TEXT, font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(0, 10))
+        tk.Label(right, text="Abrir en tu celular", bg=CARD, fg=TEXT, font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(0, self._s(10)))
 
+        qr_px = self._s(188)
         qr_frame = tk.Frame(right, bg="#ffffff", padx=4, pady=4)
-        qr_frame.pack(pady=(2, 8))
-        self.qr_canvas = tk.Canvas(qr_frame, width=196, height=196, bg="#ffffff", highlightthickness=0)
+        qr_frame.pack(pady=(self._s(2), self._s(8)))
+        self.qr_canvas = tk.Canvas(qr_frame, width=qr_px, height=qr_px, bg="#ffffff", highlightthickness=0)
         self.qr_canvas.pack()
 
-        tk.Label(right, textvariable=self.qr_caption_var, bg=CARD, fg=MUTED, font=("Segoe UI", 9), wraplength=360, justify="center").pack(pady=(0, 8))
+        tk.Label(
+            right, textvariable=self.qr_caption_var, bg=CARD, fg=MUTED,
+            font=("Segoe UI", 9), wraplength=self._s(340), justify="center",
+        ).pack(pady=(0, self._s(8)))
 
         url_row = tk.Frame(right, bg=CARD)
-        url_row.pack(fill=tk.X, pady=(0, 10))
-        tk.Entry(url_row, textvariable=self.url_var, state="readonly", readonlybackground="#0d131f", fg=BLUE,
-                 relief=tk.FLAT, highlightbackground=BORDER, highlightthickness=1, font=("Consolas", 9)).pack(
-            side=tk.LEFT, fill=tk.X, expand=True, ipady=5, padx=(0, 6)
-        )
-        self._btn(url_row, "Copiar", self._copy_url, bg=CARD_2).pack(side=tk.LEFT)
+        url_row.pack(fill=tk.X, pady=(0, self._s(10)))
+        self._btn(url_row, "Copiar", self._copy_url, bg=CARD_2).pack(side=tk.RIGHT, padx=(self._s(6), 0))
+        tk.Entry(
+            url_row, textvariable=self.url_var, state="readonly", readonlybackground="#0d131f", fg=BLUE,
+            relief=tk.FLAT, highlightbackground=BORDER, highlightthickness=1, font=("Consolas", 9),
+        ).pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=self._s(4))
 
         self.tunnel_btn = self._btn(
             right,
@@ -371,18 +430,20 @@ class ChinoTVPanel:
             bold=True,
             pady=7,
         )
-        self.tunnel_btn.pack(fill=tk.X, pady=(0, 8))
+        self.tunnel_btn.pack(fill=tk.X, pady=(0, self._s(8)))
 
         tk.Label(
             right,
             text="Tus videos y tu clave quedan siempre en tu propia PC.",
-            bg=CARD, fg=MUTED, font=("Segoe UI", 8), wraplength=360, justify="center",
-        ).pack(side=tk.BOTTOM, pady=(6, 0))
+            bg=CARD, fg=MUTED, font=("Segoe UI", 8), wraplength=self._s(340), justify="center",
+        ).pack(side=tk.BOTTOM, pady=(self._s(6), 0))
 
     def _make_pill(self, parent: tk.Widget, text: str) -> tk.Label:
-        lbl = tk.Label(parent, text=text, bg=CARD_2, fg=MUTED, font=("Segoe UI", 9, "bold"),
-                       padx=10, pady=4, highlightbackground=BORDER, highlightthickness=1)
-        lbl.pack(side=tk.LEFT, padx=(0, 8))
+        lbl = tk.Label(
+            parent, text=text, bg=CARD_2, fg=MUTED, font=("Segoe UI", 9, "bold"),
+            padx=self._s(10), pady=self._s(4), highlightbackground=BORDER, highlightthickness=1,
+        )
+        lbl.pack(side=tk.LEFT, padx=(0, self._s(8)))
         return lbl
 
     def _btn(self, parent: tk.Widget, text: str, cmd, bg=CARD_2, fg=TEXT, bold=False, pady=4) -> tk.Button:
@@ -394,12 +455,13 @@ class ChinoTVPanel:
             fg=fg,
             activebackground=ACCENT_HOVER if bg == ACCENT else "#28354e",
             activeforeground="#ffffff",
+            disabledforeground="#8fa0ba",
             relief=tk.FLAT,
             bd=0,
             cursor="hand2",
             font=("Segoe UI", 9, "bold" if bold else "normal"),
-            padx=10,
-            pady=pady,
+            padx=self._s(10),
+            pady=self._s(pady),
         )
 
     def _refresh_key_label(self) -> None:
@@ -412,7 +474,7 @@ class ChinoTVPanel:
         elif self.session_pin_plain:
             self.key_display_var.set(f"{self.session_pin_plain}  (guardada)")
         else:
-            self.key_display_var.set("••••••  (configurada)")
+            self.key_display_var.set("••••••  (activa)" if active else "••••••  (pausada)")
 
     def _save_cookie_mode(self) -> None:
         conf = read_config()
@@ -528,7 +590,7 @@ class ChinoTVPanel:
             )
             return
 
-        # Seguridad obligatoria antes de abrir a internet
+        # Seguridad obligatoria antes de abrir acceso remoto
         seg = (read_config().get("seguridad") or {})
         if not seg.get("clave_hash"):
             pin = f"{secrets.randbelow(900000) + 100000}"
@@ -537,7 +599,7 @@ class ChinoTVPanel:
             self._refresh_key_label()
             messagebox.showinfo(
                 "Clave generada automáticamente",
-                f"Antes de abrir el acceso remoto generé tu clave personal:\n\n  {pin}\n\n"
+                f"Antes de activar el acceso desde el celular generé tu clave personal:\n\n  {pin}\n\n"
                 "Podés cambiarla cuando quieras desde 'Cambiar clave'.",
             )
         elif not seg.get("activa"):
@@ -578,8 +640,6 @@ class ChinoTVPanel:
     def _active_base_url(self) -> tuple[str, str]:
         if self.tunnel_url:
             return self.tunnel_url, "Listo · escaneá el código QR desde tu celular"
-        if self.tailscale_url:
-            return self.tailscale_url, "Listo · escaneá el código QR desde tu celular"
         return f"http://127.0.0.1:{ADDON_PORT}", "Solo en esta PC · activá el botón de abajo para abrir en tu celular"
 
     def _update_qr_and_url(self) -> None:
@@ -621,8 +681,6 @@ class ChinoTVPanel:
 
         if self.tunnel_url and self.tunnel_proc and self.tunnel_proc.poll() is None:
             self.pill_tunnel.configure(text="● Celular: conectado", fg="#7ee787")
-        elif self.tailscale_url:
-            self.pill_tunnel.configure(text="● Celular: listo", fg=BLUE)
         else:
             self.pill_tunnel.configure(text="● Celular: apagado", fg=MUTED)
 
@@ -650,26 +708,31 @@ class ChinoTVPanel:
 
         win = tk.Toplevel(self.root)
         win.title("Conectar Stremio en la TV")
-        win.geometry("460x430")
         win.configure(bg=BG)
-        tk.Label(win, text="📺 Conectar Stremio en tu TV", bg=BG, fg=TEXT, font=("Segoe UI", 12, "bold")).pack(pady=(14, 6))
+        apply_window_icon(win)
+
+        box = tk.Frame(win, bg=BG, padx=self._s(18), pady=self._s(14))
+        box.pack(fill=tk.BOTH, expand=True)
+
+        tk.Label(box, text="📺 Conectar Stremio en tu TV", bg=BG, fg=TEXT, font=("Segoe UI", 12, "bold")).pack(pady=(0, self._s(6)))
         tk.Label(
-            win,
+            box,
             text="Abrí este enlace en el celular (con tu sesión de Stremio iniciada) o escaneá el QR para conectar Chino TV con tu tele:",
-            bg=BG, fg=MUTED, font=("Segoe UI", 9), wraplength=410, justify="center",
-        ).pack(pady=(0, 10))
-        qrf = tk.Frame(win, bg="#ffffff", padx=4, pady=4)
-        qrf.pack(pady=(0, 10))
-        c = tk.Canvas(qrf, width=180, height=180, bg="#ffffff", highlightthickness=0)
+            bg=BG, fg=MUTED, font=("Segoe UI", 9), wraplength=self._s(380), justify="center",
+        ).pack(pady=(0, self._s(10)))
+        qrf = tk.Frame(box, bg="#ffffff", padx=4, pady=4)
+        qrf.pack(pady=(0, self._s(10)))
+        qr_px = self._s(176)
+        c = tk.Canvas(qrf, width=qr_px, height=qr_px, bg="#ffffff", highlightthickness=0)
         c.pack()
         draw_qr_on_canvas(c, install_url)
 
-        e = tk.Entry(win, bg="#0d131f", fg=BLUE, relief=tk.FLAT, font=("Consolas", 8))
+        e = tk.Entry(box, bg="#0d131f", fg=BLUE, relief=tk.FLAT, font=("Consolas", 8))
         e.insert(0, install_url)
         e.configure(state="readonly", readonlybackground="#0d131f")
-        e.pack(fill=tk.X, padx=18, ipady=5, pady=(0, 10))
+        e.pack(fill=tk.X, ipady=self._s(4), pady=(0, self._s(10)))
 
-        brow = tk.Frame(win, bg=BG)
+        brow = tk.Frame(box, bg=BG)
         brow.pack()
         self._btn(brow, "Abrir en navegador", lambda: webbrowser.open(install_url), bg=ACCENT, fg="#ffffff", bold=True).pack(side=tk.LEFT, padx=6)
         self._btn(
@@ -678,6 +741,9 @@ class ChinoTVPanel:
             lambda: (self.root.clipboard_clear(), self.root.clipboard_append(install_url)),
             bg=CARD_2,
         ).pack(side=tk.LEFT, padx=6)
+
+        win.update_idletasks()
+        enable_dark_titlebar(win)
 
     def _on_close(self) -> None:
         kill_proc(self.tunnel_proc)

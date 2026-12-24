@@ -1,4 +1,4 @@
-// Chino TV — Instalador grafico unico para Windows 10/11 (sin ZIP ni consola).
+// Chino TV — Instalador grafico unico para Windows 10/11.
 // Compila con el csc.exe incluido en Windows (.NET Framework 4.x, sintaxis C# 5).
 // Embebe ChinoTV.payload.zip como recurso y lo instala en %LOCALAPPDATA%\ChinoTV.
 
@@ -20,8 +20,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Chino TV Installer")]
 [assembly: AssemblyProduct("Chino TV")]
 [assembly: AssemblyDescription("Instalador oficial de Chino TV para Windows")]
-[assembly: AssemblyVersion("2.5.3.0")]
-[assembly: AssemblyFileVersion("2.5.3.0")]
+[assembly: AssemblyVersion("2.5.4.0")]
+[assembly: AssemblyFileVersion("2.5.4.0")]
 
 namespace ChinoTVSetup
 {
@@ -38,7 +38,6 @@ namespace ChinoTVSetup
             try
             {
                 int useDark = 1;
-                // Windows 10 2004+ / Windows 11 = 20, older Windows 10 1903 = 19
                 if (DwmSetWindowAttribute(handle, 20, ref useDark, sizeof(int)) != 0)
                 {
                     DwmSetWindowAttribute(handle, 19, ref useDark, sizeof(int));
@@ -50,10 +49,103 @@ namespace ChinoTVSetup
         }
     }
 
+    internal sealed class DarkButton : Button
+    {
+        private Color _disabledBackColor = Color.FromArgb(22, 30, 46);
+        private Color _disabledForeColor = Color.FromArgb(170, 182, 202);
+        private Color _borderColor = Color.Transparent;
+
+        public DarkButton()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            FlatStyle = FlatStyle.Flat;
+            FlatAppearance.BorderSize = 0;
+        }
+
+        public Color DisabledBackColor
+        {
+            get { return _disabledBackColor; }
+            set { _disabledBackColor = value; Invalidate(); }
+        }
+
+        public Color DisabledForeColor
+        {
+            get { return _disabledForeColor; }
+            set { _disabledForeColor = value; Invalidate(); }
+        }
+
+        public Color CustomBorderColor
+        {
+            get { return _borderColor; }
+            set { _borderColor = value; Invalidate(); }
+        }
+
+        private bool _hovering;
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            _hovering = true;
+            Invalidate();
+            base.OnMouseEnter(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            _hovering = false;
+            Invalidate();
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs pevent)
+        {
+            Graphics g = pevent.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Parent != null ? Parent.BackColor : BackColor);
+
+            Color fill;
+            Color textCol;
+            if (!Enabled)
+            {
+                fill = _disabledBackColor;
+                textCol = _disabledForeColor;
+            }
+            else
+            {
+                fill = _hovering && FlatAppearance.MouseOverBackColor != Color.Empty
+                    ? FlatAppearance.MouseOverBackColor
+                    : BackColor;
+                textCol = ForeColor;
+            }
+
+            Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (GraphicsPath gp = DarkProgressBar.CreateRoundRect(r, 8))
+            using (SolidBrush bg = new SolidBrush(fill))
+            {
+                g.FillPath(bg, gp);
+                if (_borderColor != Color.Transparent)
+                {
+                    using (Pen pen = new Pen(_borderColor, 1f))
+                    {
+                        g.DrawPath(pen, gp);
+                    }
+                }
+            }
+
+            TextFormatFlags flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
+            if (TextAlign == ContentAlignment.MiddleLeft)
+            {
+                flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
+            }
+            TextRenderer.DrawText(g, Text, Font, new Rectangle(6, 0, Width - 12, Height), textCol, flags);
+        }
+    }
+
     internal sealed class DarkProgressBar : Control
     {
         private int _value;
         private Color _fillColor = Color.FromArgb(229, 72, 77);
+        private bool _animated;
+        private float _shimmerPos;
 
         public DarkProgressBar()
         {
@@ -86,24 +178,67 @@ namespace ChinoTVSetup
             }
         }
 
+        public bool Animated
+        {
+            get { return _animated; }
+            set
+            {
+                _animated = value;
+                Invalidate();
+            }
+        }
+
+        public void StepAnimation()
+        {
+            if (!_animated || _value <= 0 || _value >= 100) return;
+            _shimmerPos += 0.032f;
+            if (_shimmerPos > 1.35f) _shimmerPos = -0.35f;
+            Invalidate();
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             Rectangle rect = new Rectangle(0, 0, Width - 1, Height - 1);
-            using (GraphicsPath track = CreateRoundRect(rect, 7))
+            int rad = Math.Max(4, Height / 2);
+            using (GraphicsPath track = CreateRoundRect(rect, rad))
             using (SolidBrush bg = new SolidBrush(Color.FromArgb(24, 33, 50)))
             using (Pen border = new Pen(Color.FromArgb(36, 48, 69), 1f))
             {
                 e.Graphics.FillPath(bg, track);
                 if (_value > 0)
                 {
-                    int fillW = Math.Max(12, (int)Math.Round((Width - 2) * (_value / 100.0)));
+                    int fillW = Math.Max(Height, (int)Math.Round((Width - 2) * (_value / 100.0)));
                     if (fillW > Width - 2) fillW = Width - 2;
                     Rectangle fillRect = new Rectangle(1, 1, fillW, Height - 3);
-                    using (GraphicsPath fillPath = CreateRoundRect(fillRect, 6))
+                    using (GraphicsPath fillPath = CreateRoundRect(fillRect, Math.Max(3, rad - 1)))
                     using (SolidBrush fillBrush = new SolidBrush(_fillColor))
                     {
                         e.Graphics.FillPath(fillBrush, fillPath);
+                        if (_animated && _value < 100 && fillW > 24)
+                        {
+                            e.Graphics.SetClip(fillPath);
+                            int bandW = Math.Max(48, fillW / 3);
+                            int cx = (int)(fillRect.X + _shimmerPos * fillW) - bandW / 2;
+                            Rectangle shimmerRect = new Rectangle(cx, fillRect.Y, bandW, fillRect.Height);
+                            using (LinearGradientBrush lg = new LinearGradientBrush(
+                                shimmerRect,
+                                Color.FromArgb(0, 255, 255, 255),
+                                Color.FromArgb(0, 255, 255, 255),
+                                LinearGradientMode.Horizontal))
+                            {
+                                ColorBlend blend = new ColorBlend();
+                                blend.Colors = new Color[] {
+                                    Color.FromArgb(0, 255, 255, 255),
+                                    Color.FromArgb(75, 255, 255, 255),
+                                    Color.FromArgb(0, 255, 255, 255)
+                                };
+                                blend.Positions = new float[] { 0f, 0.5f, 1f };
+                                lg.InterpolationColors = blend;
+                                e.Graphics.FillRectangle(lg, shimmerRect);
+                            }
+                            e.Graphics.ResetClip();
+                        }
                     }
                 }
                 e.Graphics.DrawPath(border, track);
@@ -112,7 +247,8 @@ namespace ChinoTVSetup
 
         internal static GraphicsPath CreateRoundRect(Rectangle r, int radius)
         {
-            int d = radius * 2;
+            int d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
+            if (d < 2) d = 2;
             GraphicsPath gp = new GraphicsPath();
             gp.AddArc(r.X, r.Y, d, d, 180, 90);
             gp.AddArc(r.Right - d, r.Y, d, d, 270, 90);
@@ -126,7 +262,7 @@ namespace ChinoTVSetup
     internal static class PayloadExtractor
     {
         public const string ResourceName = "ChinoTV.payload.zip";
-        public const string AppVersion = "2.5.3";
+        public const string AppVersion = "2.5.4";
 
         public static string DefaultInstallDir
         {
@@ -165,7 +301,6 @@ namespace ChinoTVSetup
                     {
                         continue;
                     }
-                    // No dejar archivos de instrucciones sueltos ni pisar configuracion del usuario
                     if (rawName.Equals("LEEME-PRIMERO.txt", StringComparison.OrdinalIgnoreCase) ||
                         rawName.Equals("config.json", StringComparison.OrdinalIgnoreCase))
                     {
@@ -240,7 +375,6 @@ namespace ChinoTVSetup
             }
             catch
             {
-                // Registro opcional: nunca frena la instalacion
             }
         }
 
@@ -322,13 +456,18 @@ namespace ChinoTVSetup
         private bool _finished;
         private bool _logVisible;
         private int _lastProgress;
+        private int _pipCount;
+        private int _animTick;
+        private string _baseStatusText = "";
         private int _collapsedHeight;
         private int _expandedHeight;
+
+        private System.Windows.Forms.Timer _animTimer;
 
         private Panel _logoBadge;
         private Label _lblTitle;
         private Label _lblSubtitle;
-        private Button _btnLang;
+        private DarkButton _btnLang;
 
         private Panel _infoCard;
         private Label _lblBullet1;
@@ -339,11 +478,11 @@ namespace ChinoTVSetup
         private Label _lblStatus;
         private Label _lblPercent;
         private DarkProgressBar _progressBar;
-        private Button _btnToggleLog;
+        private DarkButton _btnToggleLog;
         private TextBox _txtLog;
 
-        private Button _btnPrimary;
-        private Button _btnSecondary;
+        private DarkButton _btnPrimary;
+        private DarkButton _btnSecondary;
 
         public InstallerForm()
         {
@@ -360,6 +499,16 @@ namespace ChinoTVSetup
             _collapsedHeight = ClientSize.Height;
             _expandedHeight = _txtLog.Bottom + Math.Max(16, (int)Math.Round(18.0 * (_collapsedHeight / 420.0)));
             ApplyLanguage();
+
+            _animTimer = new System.Windows.Forms.Timer();
+            _animTimer.Interval = 45;
+            _animTimer.Tick += OnAnimTick;
+        }
+
+        internal static bool IsSpanishEnvironment()
+        {
+            return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("es", StringComparison.OrdinalIgnoreCase) ||
+                   CultureInfo.CurrentCulture.TwoLetterISOLanguageName.Equals("es", StringComparison.OrdinalIgnoreCase);
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -368,10 +517,33 @@ namespace ChinoTVSetup
             NativeMethods.TryEnableDarkTitleBar(Handle);
         }
 
-        internal static bool IsSpanishEnvironment()
+        private void OnAnimTick(object sender, EventArgs e)
         {
-            return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("es", StringComparison.OrdinalIgnoreCase) ||
-                   CultureInfo.CurrentCulture.TwoLetterISOLanguageName.Equals("es", StringComparison.OrdinalIgnoreCase);
+            if (!_installing) return;
+            _progressBar.StepAnimation();
+            _animTick++;
+
+            // Cada ~0.45s animar los puntos suspensivos para que siempre se note actividad viva
+            if (_animTick % 10 == 0 && !string.IsNullOrEmpty(_baseStatusText))
+            {
+                int dots = (_animTick / 10) % 3 + 1;
+                string clean = _baseStatusText.TrimEnd('.');
+                _lblStatus.Text = clean + new string('.', dots);
+            }
+
+            // Mientras pip instala paquetes pesados (entre 68% y 84%), avanzar suavemente cada ~4.5s
+            if (_animTick % 100 == 0 && _lastProgress >= 68 && _lastProgress < 84)
+            {
+                _lastProgress++;
+                _progressBar.Value = _lastProgress;
+                _lblPercent.Text = string.Format("{0}%", _lastProgress);
+            }
+            else if (_animTick % 120 == 0 && _lastProgress >= 86 && _lastProgress < 94)
+            {
+                _lastProgress++;
+                _progressBar.Value = _lastProgress;
+                _lblPercent.Text = string.Format("{0}%", _lastProgress);
+            }
         }
 
         private void BuildUi()
@@ -393,7 +565,6 @@ namespace ChinoTVSetup
             }
             catch { }
 
-            // Header: red rounded square logo "中"
             _logoBadge = new Panel();
             _logoBadge.Bounds = new Rectangle(28, 24, 52, 52);
             _logoBadge.BackColor = BgColor;
@@ -433,14 +604,14 @@ namespace ChinoTVSetup
             _lblSubtitle.ForeColor = MutedColor;
             Controls.Add(_lblSubtitle);
 
-            _btnLang = new Button();
+            _btnLang = new DarkButton();
             _btnLang.Bounds = new Rectangle(470, 28, 62, 28);
-            _btnLang.FlatStyle = FlatStyle.Flat;
-            _btnLang.FlatAppearance.BorderColor = BorderColor;
-            _btnLang.FlatAppearance.BorderSize = 1;
+            _btnLang.CustomBorderColor = BorderColor;
             _btnLang.FlatAppearance.MouseOverBackColor = Card2Color;
             _btnLang.BackColor = CardColor;
             _btnLang.ForeColor = MutedColor;
+            _btnLang.DisabledBackColor = CardColor;
+            _btnLang.DisabledForeColor = Color.FromArgb(90, 102, 122);
             _btnLang.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
             _btnLang.Cursor = Cursors.Hand;
             _btnLang.Click += delegate
@@ -450,7 +621,6 @@ namespace ChinoTVSetup
             };
             Controls.Add(_btnLang);
 
-            // Info card
             _infoCard = new Panel();
             _infoCard.Bounds = new Rectangle(28, 96, 504, 164);
             _infoCard.BackColor = CardColor;
@@ -476,9 +646,8 @@ namespace ChinoTVSetup
             _lblUpdateHint.ForeColor = GreenColor;
             _infoCard.Controls.Add(_lblUpdateHint);
 
-            // Status & Progress section
             _lblStatus = new Label();
-            _lblStatus.Bounds = new Rectangle(28, 278, 430, 22);
+            _lblStatus.Bounds = new Rectangle(28, 278, 434, 22);
             _lblStatus.Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
             _lblStatus.ForeColor = TextColor;
             Controls.Add(_lblStatus);
@@ -496,11 +665,8 @@ namespace ChinoTVSetup
             _progressBar.Visible = false;
             Controls.Add(_progressBar);
 
-            // Buttons row
-            _btnToggleLog = new Button();
+            _btnToggleLog = new DarkButton();
             _btnToggleLog.Bounds = new Rectangle(28, 352, 142, 36);
-            _btnToggleLog.FlatStyle = FlatStyle.Flat;
-            _btnToggleLog.FlatAppearance.BorderSize = 0;
             _btnToggleLog.FlatAppearance.MouseOverBackColor = CardColor;
             _btnToggleLog.BackColor = BgColor;
             _btnToggleLog.ForeColor = MutedColor;
@@ -511,14 +677,14 @@ namespace ChinoTVSetup
             _btnToggleLog.Click += delegate { SetLogVisible(!_logVisible); };
             Controls.Add(_btnToggleLog);
 
-            _btnSecondary = new Button();
+            _btnSecondary = new DarkButton();
             _btnSecondary.Bounds = new Rectangle(216, 350, 112, 42);
-            _btnSecondary.FlatStyle = FlatStyle.Flat;
-            _btnSecondary.FlatAppearance.BorderColor = BorderColor;
-            _btnSecondary.FlatAppearance.BorderSize = 1;
+            _btnSecondary.CustomBorderColor = BorderColor;
             _btnSecondary.FlatAppearance.MouseOverBackColor = Card2Color;
             _btnSecondary.BackColor = CardColor;
             _btnSecondary.ForeColor = TextColor;
+            _btnSecondary.DisabledBackColor = Color.FromArgb(16, 22, 34);
+            _btnSecondary.DisabledForeColor = Color.FromArgb(115, 128, 150);
             _btnSecondary.Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
             _btnSecondary.Cursor = Cursors.Hand;
             _btnSecondary.Click += delegate
@@ -527,19 +693,18 @@ namespace ChinoTVSetup
             };
             Controls.Add(_btnSecondary);
 
-            _btnPrimary = new Button();
+            _btnPrimary = new DarkButton();
             _btnPrimary.Bounds = new Rectangle(338, 350, 194, 42);
-            _btnPrimary.FlatStyle = FlatStyle.Flat;
-            _btnPrimary.FlatAppearance.BorderSize = 0;
             _btnPrimary.FlatAppearance.MouseOverBackColor = AccentHoverColor;
             _btnPrimary.BackColor = AccentColor;
             _btnPrimary.ForeColor = Color.White;
+            _btnPrimary.DisabledBackColor = Color.FromArgb(128, 46, 52);
+            _btnPrimary.DisabledForeColor = Color.FromArgb(245, 225, 226);
             _btnPrimary.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
             _btnPrimary.Cursor = Cursors.Hand;
             _btnPrimary.Click += OnPrimaryClick;
             Controls.Add(_btnPrimary);
 
-            // Hidden expandable technical log
             _txtLog = new TextBox();
             _txtLog.Bounds = new Rectangle(28, 412, 504, 146);
             _txtLog.Multiline = true;
@@ -661,10 +826,11 @@ namespace ChinoTVSetup
             _installing = true;
             _finished = false;
             _lastProgress = 5;
+            _pipCount = 0;
+            _animTick = 0;
             _txtLog.Clear();
 
             _btnPrimary.Enabled = false;
-            _btnPrimary.BackColor = Color.FromArgb(95, 50, 56);
             _btnPrimary.Text = _isSpanish ? "Instalando..." : "Installing...";
             _btnSecondary.Enabled = false;
             _btnLang.Enabled = false;
@@ -672,10 +838,15 @@ namespace ChinoTVSetup
             _progressBar.Visible = true;
             _progressBar.FillColor = AccentColor;
             _progressBar.Value = 5;
+            _progressBar.Animated = true;
             _lblPercent.Text = "5%";
+            _lblPercent.ForeColor = TextColor;
             _lblStatus.ForeColor = TextColor;
-            _lblStatus.Text = _isSpanish ? "Preparando archivos de Chino TV..." : "Extracting Chino TV files...";
+            _baseStatusText = _isSpanish ? "Preparando archivos de Chino TV" : "Extracting Chino TV files";
+            _lblStatus.Text = _baseStatusText + "...";
             _btnToggleLog.Visible = true;
+
+            _animTimer.Start();
 
             Thread worker = new Thread(RunInstallationThread);
             worker.IsBackground = true;
@@ -705,7 +876,46 @@ namespace ChinoTVSetup
             _lblPercent.Text = string.Format("{0}%", _lastProgress);
             if (!string.IsNullOrEmpty(text))
             {
+                _baseStatusText = text;
                 _lblStatus.Text = text;
+            }
+        }
+
+        private void HandleFineProgress(string line)
+        {
+            if (_lastProgress < 66 || _lastProgress >= 95) return;
+
+            if (line.StartsWith("Collecting ", StringComparison.OrdinalIgnoreCase) ||
+                line.StartsWith("Downloading ", StringComparison.OrdinalIgnoreCase) ||
+                line.StartsWith("Using cached ", StringComparison.OrdinalIgnoreCase))
+            {
+                _pipCount++;
+                int pct = Math.Min(79, 68 + (_pipCount / 2));
+                string msg = _isSpanish
+                    ? "Descargando componentes de Chino TV"
+                    : "Downloading Chino TV components";
+                SetStep(pct, msg);
+            }
+            else if (line.StartsWith("Building wheel", StringComparison.OrdinalIgnoreCase))
+            {
+                SetStep(80, _isSpanish ? "Preparando paquetes de idioma" : "Preparing language packages");
+            }
+            else if (line.StartsWith("Installing collected packages:", StringComparison.OrdinalIgnoreCase))
+            {
+                SetStep(82, _isSpanish ? "Instalando componentes en tu PC (falta poco)" : "Installing components (almost there)");
+            }
+            else if (line.StartsWith("Successfully installed", StringComparison.OrdinalIgnoreCase))
+            {
+                SetStep(85, _isSpanish ? "Componentes instalados" : "Components installed");
+            }
+            else if (line.IndexOf("Bajando modelo", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                SetStep(89, _isSpanish ? "Descargando traductores locales" : "Downloading offline translators");
+            }
+            else if (line.IndexOf("Modelo ", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                     line.IndexOf("listo", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                SetStep(93, _isSpanish ? "Traductores listos" : "Translators ready");
             }
         }
 
@@ -716,10 +926,10 @@ namespace ChinoTVSetup
                 AppendLog("[1] Extracting Chino TV -> " + _installDir);
                 int extracted = PayloadExtractor.ExtractTo(_installDir);
                 AppendLog(string.Format("[OK] {0} files installed.", extracted));
-                SetStep(12, _isSpanish ? "Registrando Chino TV en Windows..." : "Registering Chino TV in Windows...");
+                SetStep(12, _isSpanish ? "Registrando Chino TV en Windows" : "Registering Chino TV in Windows");
 
                 PayloadExtractor.RegisterUninstaller(_installDir);
-                SetStep(16, _isSpanish ? "Verificando herramientas necesarias..." : "Checking required tools...");
+                SetStep(16, _isSpanish ? "Verificando componentes" : "Checking components");
 
                 string psScript = Path.Combine(_installDir, "instalador\\Instalar-Chino-TV.ps1");
                 if (!File.Exists(psScript))
@@ -760,6 +970,7 @@ namespace ChinoTVSetup
                                 return;
                             }
                         }
+                        HandleFineProgress(line);
                         AppendLog(line);
                     };
                     proc.ErrorDataReceived += delegate(object s, DataReceivedEventArgs ev)
@@ -779,7 +990,7 @@ namespace ChinoTVSetup
                     {
                         throw new Exception(string.Format(
                             _isSpanish
-                                ? "La configuración terminó con error (código {0}). Revisá el detalle abajo."
+                                ? "La instalación terminó con un error (código {0}). Revisá el detalle abajo."
                                 : "Setup finished with an error (exit code {0}). Check details below.",
                             proc.ExitCode));
                     }
@@ -795,8 +1006,10 @@ namespace ChinoTVSetup
 
         private void OnInstallSuccess()
         {
+            _animTimer.Stop();
             _installing = false;
             _finished = true;
+            _progressBar.Animated = false;
             _progressBar.FillColor = GreenColor;
             _progressBar.Value = 100;
             _lblPercent.Text = "100%";
@@ -814,8 +1027,10 @@ namespace ChinoTVSetup
 
         private void OnInstallError(string message)
         {
+            _animTimer.Stop();
             _installing = false;
             _finished = false;
+            _progressBar.Animated = false;
             _progressBar.FillColor = AmberColor;
             _lblStatus.ForeColor = AmberColor;
             _lblStatus.Text = message;

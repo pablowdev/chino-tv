@@ -50,20 +50,28 @@
           </p>
         </div>
 
-        <!-- DEMO INTERACTIVA EN VIVO -->
+        <!-- DEMO INTERACTIVA EN VIVO CON VIDEO REAL -->
         <div class="demo-card">
           <div class="demo-video">
-            <div class="demo-scene">
-              <span class="demo-tag" data-i18n="demoBadge">Vista previa interactiva · Tocá una palabra</span>
-              <div class="demo-scene-art">
-                <div class="demo-lantern"></div>
-                <div class="demo-caption-hint" data-i18n="demoHint">Probá cambiar de modo o idioma abajo</div>
+            <div class="demo-scene" id="demoScene">
+              <video id="demoVideo" src="demo.mp4" poster="demo-poster.jpg" autoplay muted loop playsinline preload="auto"></video>
+              <span class="demo-tag" data-i18n="demoBadge">Vista previa · Tocá una palabra</span>
+              <div class="demo-video-actions">
+                <button type="button" class="demo-fab" id="demoMuteBtn" aria-label="Audio">🔇 <span data-i18n="demoUnmute">Audio</span></button>
+                <button type="button" class="demo-fab" id="demoPlayBtn" aria-label="Play/Pause">⏸</button>
               </div>
               <div class="demo-overlay" id="demoOverlay">
                 <div class="demo-zh" id="demoZh"></div>
                 <div class="demo-py" id="demoPy"></div>
                 <div class="demo-tr" id="demoTr"></div>
               </div>
+              <div class="demo-progress-track"><div class="demo-progress-fill" id="demoProgressFill"></div></div>
+            </div>
+
+            <div class="demo-below-stage" id="demoBelowStage" style="display:none;">
+              <div class="demo-zh" id="demoBelowZh"></div>
+              <div class="demo-py" id="demoBelowPy"></div>
+              <div class="demo-tr" id="demoBelowTr"></div>
             </div>
 
             <div class="demo-controls">
@@ -74,8 +82,8 @@
                 <button type="button" data-mode="zh" data-i18n="mZh">Solo chino</button>
               </div>
               <div class="demo-sub-tools">
-                <button type="button" class="mini-btn" id="demoColorsBtn" data-i18n="mColors">Colores: Sí</button>
-                <button type="button" class="mini-btn" id="demoNextBtn" data-i18n="mNext">Otra frase ↻</button>
+                <button type="button" class="mini-btn" id="demoPlaceBtn" data-i18n="mPlaceBelow">Debajo</button>
+                <button type="button" class="mini-btn" id="demoColorsBtn" data-i18n="mColorsOn">Colores: Sí</button>
               </div>
             </div>
 
