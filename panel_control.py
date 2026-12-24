@@ -6,6 +6,7 @@ Centraliza todo en una ventana simple:
 - Configuración rápida: navegador para YouTube, carpeta de videos y clave personal de acceso.
 - Código QR y enlace para abrir en el celular (acceso directo HTTPS opcional con clave personal).
 """
+import argparse
 import ctypes
 import json
 import os
@@ -16,6 +17,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 import urllib.request
 import webbrowser
@@ -53,6 +55,100 @@ AMBER = "#e3b341"
 BLUE = "#58a6ff"
 
 TRYCF_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com", re.I)
+WM_CLOSE = 0x0010
+SW_RESTORE = 9
+PANEL_MUTEX_NAME = "Local\\ChinoTV_ControlPanel_SingleInstance"
+_MUTEX_HANDLE = None
+
+
+def set_app_user_model_id() -> None:
+    """Asigna AppUserModelID propio para que la barra de tareas muestre el ícono de Chino TV."""
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ChinoTV.ControlPanel.App")
+    except Exception:
+        pass
+
+
+def find_existing_panel_hwnds() -> list[int]:
+    """Busca ventanas abiertas del Panel de Control de Chino TV ('Chino TV' o 'Chino TV — Panel de Control')."""
+    found: list[int] = []
+    try:
+        user32 = ctypes.windll.user32
+        WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        titles = {"Chino TV", "Chino TV — Panel de Control"}
+
+        def _cb(hwnd, _lparam):
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            length = user32.GetWindowTextLengthW(hwnd)
+            if length <= 0 or length > 80:
+                return True
+            buf = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buf, length + 1)
+            if buf.value in titles:
+                cls = ctypes.create_unicode_buffer(64)
+                user32.GetClassNameW(hwnd, cls, 64)
+                if cls.value == "TkTopLevel":
+                    found.append(int(hwnd))
+            return True
+
+        user32.EnumWindows(WNDENUMPROC(_cb), 0)
+    except Exception:
+        pass
+    return found
+
+
+def close_existing_panels(timeout_s: float = 3.0) -> None:
+    """Cierra limpiamente cualquier ventana previa del Panel de Control antes de abrir la nueva."""
+    hwnds = find_existing_panel_hwnds()
+    if not hwnds:
+        return
+    try:
+        user32 = ctypes.windll.user32
+        for h in hwnds:
+            user32.PostMessageW(h, WM_CLOSE, 0, 0)
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            if not find_existing_panel_hwnds():
+                break
+            time.sleep(0.1)
+    except Exception:
+        pass
+
+
+def acquire_single_instance(replace: bool = False) -> bool:
+    """Evita abrir dos paneles a la vez. Si replace=True cierra el anterior; si no, lo trae al frente."""
+    global _MUTEX_HANDLE
+    if replace:
+        close_existing_panels(timeout_s=3.5)
+    else:
+        existing = find_existing_panel_hwnds()
+        if existing:
+            try:
+                user32 = ctypes.windll.user32
+                user32.ShowWindow(existing[0], SW_RESTORE)
+                user32.SetForegroundWindow(existing[0])
+            except Exception:
+                pass
+            return False
+
+    try:
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.CreateMutexW(None, False, PANEL_MUTEX_NAME)
+        already = kernel32.GetLastError() == 183  # ERROR_ALREADY_EXISTS
+        if already and not replace:
+            hwnds = find_existing_panel_hwnds()
+            if hwnds:
+                user32 = ctypes.windll.user32
+                user32.ShowWindow(hwnds[0], SW_RESTORE)
+                user32.SetForegroundWindow(hwnds[0])
+            if handle:
+                kernel32.CloseHandle(handle)
+            return False
+        _MUTEX_HANDLE = handle
+    except Exception:
+        pass
+    return True
 
 
 def enable_dpi() -> None:
@@ -81,7 +177,10 @@ def apply_window_icon(win: tk.Tk | tk.Toplevel) -> None:
     for cand in (HERE / "instalador" / "chino-tv.ico", DATOS / "instalador" / "chino-tv.ico"):
         if cand.is_file():
             try:
-                win.iconbitmap(str(cand))
+                if isinstance(win, tk.Tk):
+                    win.iconbitmap(default=str(cand))
+                else:
+                    win.iconbitmap(str(cand))
                 return
             except Exception:
                 pass
@@ -218,7 +317,7 @@ def draw_qr_on_canvas(canvas: tk.Canvas, url: str, pad: int = 12) -> None:
 
 
 class ChinoTVPanel:
-    def __init__(self, root: tk.Tk) -> None:
+    def __init__(self, root: tk.Tk, auto_open_browser: bool = False, auto_start_services: bool = True) -> None:
         self.root = root
         self.root.title("Chino TV")
         self.root.configure(bg=BG)
@@ -247,8 +346,48 @@ class ChinoTVPanel:
         self._fit_window()
         enable_dark_titlebar(self.root)
         self._refresh_key_label()
+        if auto_start_services:
+            self._ensure_services_running()
+        if auto_open_browser:
+            threading.Thread(target=self._wait_and_open_browser, daemon=True).start()
         self._poll_status()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+
+    def _ensure_services_running(self) -> None:
+        """Arranca Chino TV y el descargador HD automáticamente si todavía no están andando."""
+        if not is_port_open(ADDON_PORT):
+            self._start_addon_if_needed(silent=True)
+        if not is_port_open(DL_PORT) and not is_port_open(8765):
+            self._start_downloader_silent()
+
+    def _start_downloader_silent(self) -> None:
+        if self.dl_proc and self.dl_proc.poll() is None:
+            return
+        py = find_python_for_downloader()
+        script = HERE / "descargador" / "servidor_movil.py"
+        if not script.is_file():
+            return
+        env = os.environ.copy()
+        env["CHINOTV_DL_HOST"] = "127.0.0.1"
+        env["CHINOTV_DL_PORT"] = str(DL_PORT)
+        env["CHINOTV_DATOS"] = str(DATOS)
+        try:
+            self.dl_proc = subprocess.Popen(
+                [py, str(script)],
+                cwd=str(script.parent),
+                env=env,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except Exception:
+            pass
+
+    def _wait_and_open_browser(self, timeout_s: float = 15.0) -> None:
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            if probe_http_json(f"http://127.0.0.1:{ADDON_PORT}/estado", timeout=0.5):
+                break
+            time.sleep(0.25)
+        webbrowser.open(f"http://127.0.0.1:{ADDON_PORT}/app/")
 
     def _s(self, px: int) -> int:
         return max(1, int(round(px * self.dpi_scale)))
@@ -534,14 +673,16 @@ class ChinoTVPanel:
             self.sec_active_var.set(False)
             messagebox.showwarning("Falta clave", str(exc))
 
-    def _start_addon_if_needed(self) -> None:
+    def _start_addon_if_needed(self, silent: bool = False) -> None:
         if is_port_open(ADDON_PORT):
-            messagebox.showinfo("Chino TV", "Chino TV ya está andando.")
+            if not silent:
+                messagebox.showinfo("Chino TV", "Chino TV ya está andando.")
             return
         py = find_python_for_addon()
         server_py = HERE / "server.py"
         if not server_py.is_file():
-            messagebox.showerror("Error", f"No encuentro {server_py}")
+            if not silent:
+                messagebox.showerror("Error", f"No encuentro {server_py}")
             return
         self.addon_proc = subprocess.Popen(
             [py, str(server_py)],
@@ -752,10 +893,21 @@ class ChinoTVPanel:
         self.root.destroy()
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--open-browser", action="store_true")
+    parser.add_argument("--replace", action="store_true")
+    args, _ = parser.parse_known_args(argv)
+
+    set_app_user_model_id()
     enable_dpi()
+    if not acquire_single_instance(replace=args.replace):
+        if args.open_browser:
+            webbrowser.open(f"http://127.0.0.1:{ADDON_PORT}/app/")
+        return
+
     root = tk.Tk()
-    ChinoTVPanel(root)
+    ChinoTVPanel(root, auto_open_browser=args.open_browser, auto_start_services=True)
     root.mainloop()
 
 

@@ -13,7 +13,7 @@
       seeSteps: "Cómo funciona",
       winNote: "Para Windows 10 y 11 · 100% gratis",
       demoBadge: "Vista previa · Tocá una palabra",
-      demoUnmute: "Audio",
+      demoUnmute: "Escuchar audio",
       demoMute: "Silenciar",
       mFull: "Completo",
       mNoTr: "Sin traducción",
@@ -64,7 +64,7 @@
       seeSteps: "How it works",
       winNote: "For Windows 10 & 11 · 100% free",
       demoBadge: "Live preview · Tap any word",
-      demoUnmute: "Sound",
+      demoUnmute: "Turn on sound",
       demoMute: "Mute",
       mFull: "Full (3 lines)",
       mNoTr: "No translation",
@@ -106,48 +106,75 @@
     },
   };
 
-  // Subtitulos sincronizados al clip demo.mp4 (0.0s .. 12.6s)
+  // Subtitulos sincronizados al audio real de demo.mp4 (0.0s .. 18.2s)
   const CUES = [
     {
       start: 0.0,
       end: 3.45,
-      es: "Buenos días, ¡cuánto tiempo!",
-      en: "Good morning, long time no see.",
-      words: [
-        { hz: "早上好", py: '<span class="t3">zǎo</span><span class="t5">shang</span> <span class="t3">hǎo</span>', hsk: "HSK 1", es: "buenos días", en: "good morning" },
-        { hz: "，", punct: true },
-        { hz: "好久不见", py: '<span class="t3">hǎo</span><span class="t3">jiǔ</span> <span class="t2">bú</span><span class="t4">jiàn</span>', hsk: "HSK 2", es: "¡cuánto tiempo sin vernos!", en: "long time no see" },
-        { hz: "。", punct: true },
-      ],
-    },
-    {
-      start: 3.85,
-      end: 7.05,
-      es: "¿Cómo anduvieron últimamente?",
-      en: "How have you been lately?",
-      words: [
-        { hz: "你们", py: '<span class="t3">nǐ</span><span class="t5">men</span>', hsk: "HSK 1", es: "ustedes", en: "you (plural)" },
-        { hz: "最近", py: '<span class="t4">zuì</span><span class="t4">jìn</span>', hsk: "HSK 3", es: "últimamente", en: "lately / recently" },
-        { hz: "怎么样", py: '<span class="t3">zěn</span><span class="t5">me</span><span class="t4">yàng</span>', hsk: "HSK 1", es: "¿qué tal? / ¿cómo están?", en: "how is it / how about" },
-        { hz: "呢", py: '<span class="t5">ne</span>', hsk: "HSK 1", es: "(partícula de pregunta)", en: "(question particle)" },
-        { hz: "？", punct: true },
-      ],
-    },
-    {
-      start: 7.15,
-      end: 12.7,
-      es: "Son las 7 de la mañana, me acabo de levantar.",
-      en: "It's 7 in the morning, I just woke up.",
+      es: "Ahora son las 7 de la mañana",
+      en: "It's 7 in the morning now",
       words: [
         { hz: "现在", py: '<span class="t4">xiàn</span><span class="t4">zài</span>', hsk: "HSK 1", es: "ahora", en: "now" },
         { hz: "是", py: '<span class="t4">shì</span>', hsk: "HSK 1", es: "ser", en: "to be" },
         { hz: "早上", py: '<span class="t3">zǎo</span><span class="t5">shang</span>', hsk: "HSK 2", es: "mañana (temprano)", en: "morning" },
         { hz: "七点", py: '<span class="t1">qī</span> <span class="t3">diǎn</span>', hsk: "HSK 1", es: "las siete", en: "7 o'clock" },
-        { hz: "，", punct: true },
+      ],
+    },
+    {
+      start: 3.5,
+      end: 6.1,
+      es: "Me acabo de levantar",
+      en: "I just woke up",
+      words: [
         { hz: "我", py: '<span class="t3">wǒ</span>', hsk: "HSK 1", es: "yo", en: "I / me" },
         { hz: "刚", py: '<span class="t1">gāng</span>', hsk: "HSK 3", es: "recién / acabar de", en: "just now" },
         { hz: "起床", py: '<span class="t3">qǐ</span><span class="t2">chuáng</span>', hsk: "HSK 2", es: "levantarse", en: "to get up / wake up" },
-        { hz: "。", punct: true },
+      ],
+    },
+    {
+      start: 6.4,
+      end: 12.15,
+      es: "Primero, hago lo de todos los días",
+      en: "First, I do the usual everyday things",
+      words: [
+        { hz: "首先", py: '<span class="t3">shǒu</span><span class="t1">xiān</span>', hsk: "HSK 4", es: "primero / antes que nada", en: "first of all" },
+        { hz: "，", punct: true },
+        { hz: "还是", py: '<span class="t2">hái</span><span class="t4">shì</span>', hsk: "HSK 2", es: "como siempre / todavía", en: "still / as usual" },
+        { hz: "做", py: '<span class="t4">zuò</span>', hsk: "HSK 1", es: "hacer", en: "to do" },
+        { hz: "那些", py: '<span class="t4">nà</span><span class="t1">xiē</span>', hsk: "HSK 1", es: "esas / aquellos", en: "those" },
+        { hz: "每天", py: '<span class="t3">měi</span><span class="t1">tiān</span>', hsk: "HSK 2", es: "todos los días", en: "every day" },
+        { hz: "必须", py: '<span class="t4">bì</span><span class="t1">xū</span>', hsk: "HSK 3", es: "tener que / deber", en: "must / have to" },
+        { hz: "做", py: '<span class="t4">zuò</span>', hsk: "HSK 1", es: "hacer", en: "to do" },
+        { hz: "的", py: '<span class="t5">de</span>', hsk: "HSK 1", es: "(partícula)", en: "(modifier particle)" },
+        { hz: "事", py: '<span class="t4">shì</span>', hsk: "HSK 1", es: "cosas / asuntos", en: "things / matters" },
+      ],
+    },
+    {
+      start: 12.2,
+      end: 13.95,
+      es: "Lavarme los dientes",
+      en: "Brush my teeth",
+      words: [
+        { hz: "刷牙", py: '<span class="t1">shuā</span><span class="t2">yá</span>', hsk: "HSK 3", es: "lavarse los dientes", en: "to brush teeth" },
+      ],
+    },
+    {
+      start: 14.0,
+      end: 15.45,
+      es: "Lavarme la cara",
+      en: "Wash my face",
+      words: [
+        { hz: "洗脸", py: '<span class="t3">xǐ</span><span class="t3">liǎn</span>', hsk: "HSK 2", es: "lavarse la cara", en: "to wash one's face" },
+      ],
+    },
+    {
+      start: 15.5,
+      end: 18.3,
+      es: "Y después maquillarme",
+      en: "And then put on makeup",
+      words: [
+        { hz: "然后", py: '<span class="t2">rán</span><span class="t4">hòu</span>', hsk: "HSK 3", es: "después / luego", en: "and then" },
+        { hz: "化妆", py: '<span class="t4">huà</span><span class="t1">zhuāng</span>', hsk: "HSK 5", es: "maquillarse", en: "to put on makeup" },
       ],
     },
   ];
@@ -155,7 +182,7 @@
   let lang = "es";
   let mode = "full";
   let colors = true;
-  let placement = "overlay"; // "overlay" | "below"
+  let placement = "overlay";
   let activeCueIdx = 0;
   let wasPlayingBeforeLookup = false;
 
@@ -213,7 +240,9 @@
   function syncVideoControls() {
     const vid = $("demoVideo");
     const muted = vid.muted;
-    $("demoMuteBtn").innerHTML = `${muted ? "🔇" : "🔊"} <span>${I18N[lang][muted ? "demoUnmute" : "demoMute"]}</span>`;
+    const btn = $("demoMuteBtn");
+    btn.classList.toggle("demo-fab-cta", muted);
+    btn.innerHTML = `${muted ? "🔊" : "🔇"} <span>${I18N[lang][muted ? "demoUnmute" : "demoMute"]}</span>`;
     $("demoPlayBtn").textContent = vid.paused ? "▶" : "⏸";
   }
 
@@ -270,8 +299,8 @@
   }
 
   const video = $("demoVideo");
-  video.addEventListener("timeupdate", () => {
-    const dur = video.duration || 12.6;
+  function updateSync() {
+    const dur = video.duration || 18.2;
     const pct = Math.min(100, Math.max(0, (video.currentTime / dur) * 100));
     $("demoProgressFill").style.width = `${pct}%`;
     const idx = cueForTime(video.currentTime);
@@ -279,9 +308,23 @@
       activeCueIdx = idx;
       renderDemo(false);
     }
-  });
+  }
+  video.addEventListener("timeupdate", updateSync);
+  video.addEventListener("seeked", updateSync);
   video.addEventListener("play", syncVideoControls);
   video.addEventListener("pause", syncVideoControls);
+
+  video.addEventListener("click", () => {
+    if (video.muted) {
+      video.muted = false;
+      if (video.paused) video.play().catch(() => {});
+    } else if (video.paused) {
+      video.play().catch(() => {});
+    } else {
+      video.pause();
+    }
+    syncVideoControls();
+  });
 
   $("demoMuteBtn").addEventListener("click", () => {
     video.muted = !video.muted;
@@ -295,6 +338,14 @@
     if (video.paused) video.play().catch(() => {});
     else video.pause();
     syncVideoControls();
+  });
+
+  $("demoProgressTrack").addEventListener("click", (e) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const frac = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+    const dur = video.duration || 18.2;
+    video.currentTime = frac * dur;
+    updateSync();
   });
 
   $("langToggle").addEventListener("click", (e) => {

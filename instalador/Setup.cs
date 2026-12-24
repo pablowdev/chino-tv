@@ -20,8 +20,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Chino TV Installer")]
 [assembly: AssemblyProduct("Chino TV")]
 [assembly: AssemblyDescription("Instalador oficial de Chino TV para Windows")]
-[assembly: AssemblyVersion("2.5.4.0")]
-[assembly: AssemblyFileVersion("2.5.4.0")]
+[assembly: AssemblyVersion("2.5.5.0")]
+[assembly: AssemblyFileVersion("2.5.5.0")]
 
 namespace ChinoTVSetup
 {
@@ -32,6 +32,62 @@ namespace ChinoTVSetup
 
         [DllImport("dwmapi.dll")]
         internal static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        internal delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        internal static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        internal static extern bool IsWindowVisible(IntPtr hwnd);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        internal static extern int GetWindowTextLengthW(IntPtr hwnd);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        internal static extern int GetWindowTextW(IntPtr hwnd, StringBuilder sb, int maxCount);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        internal static extern int GetClassNameW(IntPtr hwnd, StringBuilder sb, int maxCount);
+
+        [DllImport("user32.dll")]
+        internal static extern bool PostMessageW(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+        internal static void CloseRunningChinoTvPanels()
+        {
+            const uint WM_CLOSE = 0x0010;
+            try
+            {
+                bool foundAny = false;
+                EnumWindows(delegate(IntPtr hwnd, IntPtr lParam)
+                {
+                    if (!IsWindowVisible(hwnd)) return true;
+                    int len = GetWindowTextLengthW(hwnd);
+                    if (len <= 0 || len > 80) return true;
+                    StringBuilder title = new StringBuilder(len + 1);
+                    GetWindowTextW(hwnd, title, title.Capacity);
+                    string t = title.ToString();
+                    if (t == "Chino TV" || t == "Chino TV — Panel de Control")
+                    {
+                        StringBuilder cls = new StringBuilder(64);
+                        GetClassNameW(hwnd, cls, cls.Capacity);
+                        if (cls.ToString() == "TkTopLevel")
+                        {
+                            PostMessageW(hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                            foundAny = true;
+                        }
+                    }
+                    return true;
+                }, IntPtr.Zero);
+                if (foundAny)
+                {
+                    Thread.Sleep(900);
+                }
+            }
+            catch
+            {
+            }
+        }
 
         internal static void TryEnableDarkTitleBar(IntPtr handle)
         {
@@ -262,7 +318,7 @@ namespace ChinoTVSetup
     internal static class PayloadExtractor
     {
         public const string ResourceName = "ChinoTV.payload.zip";
-        public const string AppVersion = "2.5.4";
+        public const string AppVersion = "2.5.5";
 
         public static string DefaultInstallDir
         {
@@ -392,6 +448,7 @@ namespace ChinoTVSetup
             }
 
             string installDir = DefaultInstallDir;
+            NativeMethods.CloseRunningChinoTvPanels();
             try
             {
                 string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Chino TV.lnk");
@@ -777,9 +834,9 @@ namespace ChinoTVSetup
                 }
                 else if (_finished)
                 {
-                    _lblStatus.Text = "¡Listo! Chino TV ya está en tu Escritorio y Menú Inicio.";
-                    _btnPrimary.Text = "Abrir Chino TV ahora";
-                    _btnSecondary.Text = "Cerrar";
+                    _lblStatus.Text = "¡Listo! Ya abrimos Chino TV en tu PC y en tu navegador.";
+                    _btnPrimary.Text = "Finalizar";
+                    _btnSecondary.Visible = false;
                 }
             }
             else
@@ -801,9 +858,9 @@ namespace ChinoTVSetup
                 }
                 else if (_finished)
                 {
-                    _lblStatus.Text = "All set! Chino TV is now on your Desktop and Start Menu.";
-                    _btnPrimary.Text = "Open Chino TV now";
-                    _btnSecondary.Text = "Close";
+                    _lblStatus.Text = "All set! Chino TV is now open on your PC and in your browser.";
+                    _btnPrimary.Text = "Finish";
+                    _btnSecondary.Visible = false;
                 }
             }
             UpdateToggleLogText();
@@ -813,7 +870,6 @@ namespace ChinoTVSetup
         {
             if (_finished)
             {
-                LaunchChinoTv();
                 Close();
                 return;
             }
@@ -923,6 +979,7 @@ namespace ChinoTVSetup
         {
             try
             {
+                NativeMethods.CloseRunningChinoTvPanels();
                 AppendLog("[1] Extracting Chino TV -> " + _installDir);
                 int extracted = PayloadExtractor.ExtractTo(_installDir);
                 AppendLog(string.Format("[OK] {0} files installed.", extracted));
@@ -1023,6 +1080,9 @@ namespace ChinoTVSetup
             _btnLang.Enabled = true;
 
             ApplyLanguage();
+            // Al terminar la instalacion, abrir automaticamente el Panel (cerrando cualquier copia previa)
+            // y la interfaz de Chino TV en el navegador por defecto.
+            LaunchChinoTv(true);
         }
 
         private void OnInstallError(string message)
@@ -1045,19 +1105,21 @@ namespace ChinoTVSetup
             SetLogVisible(true);
         }
 
-        private void LaunchChinoTv()
+        private void LaunchChinoTv(bool openBrowser)
         {
             try
             {
+                NativeMethods.CloseRunningChinoTvPanels();
                 string venvPyw = Path.Combine(_installDir, "venv\\Scripts\\pythonw.exe");
                 string panelPy = Path.Combine(_installDir, "panel_control.py");
                 string batPath = Path.Combine(_installDir, "Chino-TV.bat");
+                string extraArgs = openBrowser ? " --replace --open-browser" : " --replace";
 
                 if (File.Exists(venvPyw) && File.Exists(panelPy))
                 {
                     ProcessStartInfo psi = new ProcessStartInfo();
                     psi.FileName = venvPyw;
-                    psi.Arguments = "\"" + panelPy + "\"";
+                    psi.Arguments = "\"" + panelPy + "\"" + extraArgs;
                     psi.WorkingDirectory = _installDir;
                     psi.UseShellExecute = false;
                     Process.Start(psi);
