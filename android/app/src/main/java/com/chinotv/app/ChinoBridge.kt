@@ -62,7 +62,7 @@ class ChinoBridge(
     @JavascriptInterface
     fun getEnvSync(): String {
         return JSONObject().apply {
-            put("version", "2.7.0")
+            put("version", "2.7.1")
             put("media_base", "http://127.0.0.1:${mediaServer.port}")
             put("media_token", mediaServer.token)
             put("yt_logged_in", ytExtractor.hasYouTubeSession())
@@ -149,8 +149,8 @@ class ChinoBridge(
     }
 
     @JavascriptInterface
-    fun connectPc(cbId: Int, pcUrl: String, password: String, autoSync: Boolean) = runAsync(cbId) {
-        pcSync.connect(pcUrl, password, autoSync)
+    fun pairWithQr(cbId: Int, rawQr: String, autoSync: Boolean) = runAsync(cbId) {
+        pcSync.pairWithQr(rawQr, autoSync)
     }
 
     @JavascriptInterface

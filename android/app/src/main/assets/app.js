@@ -97,14 +97,13 @@
       ytStatusOn: "✓ Conectada",
       ytStatusOff: "Sin conectar",
       pcSecTitle: "Sincronizar con tu PC (opcional)",
-      pcSecDesc: "Si también usás Chino TV en Windows, escaneá el código QR de tu PC para ver tus videos de ambos lados y bajar copias sin conexión.",
+      pcSecDesc: "Abrí Chino TV en tu PC y escaneá el código QR. Quedan vinculados al instante sin escribir claves.",
       pcStatusOn: "✓ Conectada",
       pcStatusOff: "No conectada",
       scanQrBtn: "📷 Escanear código QR de tu PC",
-      pcUrlPh: "Enlace de Chino TV en tu PC (https://...)",
-      pcPassPh: "Clave personal de tu PC (si configuraste una)",
+      scanQrAgainBtn: "📷 Escanear otro QR",
+      pcConnectingQr: "Conectando y sincronizando con tu PC...",
       pcAutoSyncLabel: "Enviar automáticamente a mi PC los videos que agregue acá",
-      pcConnectBtn: "Conectar y sincronizar",
       syncNowBtn: "🔄 Sincronizar",
       disconnectBtn: "Desconectar",
       pastedToast: "Enlace pegado",
@@ -225,14 +224,13 @@
       ytStatusOn: "✓ Connected",
       ytStatusOff: "Not connected",
       pcSecTitle: "Sync with your PC (optional)",
-      pcSecDesc: "If you also use Chino TV on Windows, scan your PC's QR code to sync videos both ways and save offline copies.",
+      pcSecDesc: "Open Chino TV on your PC and scan its QR code. They link automatically with no passwords.",
       pcStatusOn: "✓ Connected",
       pcStatusOff: "Not connected",
       scanQrBtn: "📷 Scan your PC's QR code",
-      pcUrlPh: "Chino TV PC link (https://...)",
-      pcPassPh: "PC personal passcode (if set)",
+      scanQrAgainBtn: "📷 Scan another QR",
+      pcConnectingQr: "Connecting and syncing with your PC...",
       pcAutoSyncLabel: "Automatically send videos added here to my PC",
-      pcConnectBtn: "Connect & sync",
       syncNowBtn: "🔄 Sync now",
       disconnectBtn: "Disconnect",
       pastedToast: "Link pasted",
@@ -494,8 +492,12 @@
       pcPill.textContent = t("pcStatusOff");
       pcPill.className = "pill pill-muted";
     }
-    $("pcSyncNowBtn").style.display = hasPc ? "inline-flex" : "none";
-    $("pcDisconnectBtn").style.display = hasPc ? "inline-flex" : "none";
+    const scanBtn = $("scanQrBtn");
+    if (scanBtn) {
+      scanBtn.textContent = hasPc ? t("scanQrAgainBtn") : t("scanQrBtn");
+      scanBtn.className = hasPc ? "btn btn-subtle btn-block" : "btn btn-primary btn-block";
+    }
+    $("pcConnectedControls").style.display = hasPc ? "block" : "none";
   }
 
   // ---- Biblioteca unificada (PC + Celular deduplicada por ID) ----
@@ -1625,12 +1627,39 @@
   // ---- Modal de ajustes (YouTube + PC) ----
   function openSettingsModal() {
     refreshEnvSync();
-    $("pcUrlInput").value = (state.env.pc && state.env.pc.pc_url) || "";
-    $("pcPassInput").value = "";
     $("pcAutoSyncCheck").checked = !(state.env.pc && state.env.pc.auto_sync_pc === false);
     $("pcModalStatus").style.display = "none";
     renderStatusPills();
     $("settingsModal").style.display = "flex";
+  }
+
+  async function pairPcFromQr(qrValue) {
+    const st = $("pcModalStatus");
+    const scanBtn = $("scanQrBtn");
+    $("settingsModal").style.display = "flex";
+    st.style.display = "block";
+    st.textContent = t("pcConnectingQr");
+    if (scanBtn) scanBtn.disabled = true;
+    try {
+      const autoSync = $("pcAutoSyncCheck").checked;
+      const res = await nativeCall("pairWithQr", qrValue, autoSync);
+      if (res && res.connected && res.overview) {
+        state.pcOnline = true;
+        state.pcOverview = res.overview;
+        const pcN = (res.overview.videos || []).length;
+        const pushedN = (res.queued_on_pc || []).length;
+        $("settingsModal").style.display = "none";
+        st.style.display = "none";
+        showToast(t("syncedToast", pcN, pushedN));
+        await refreshAll(true);
+      } else {
+        st.textContent = "No pude conectar con tu PC.";
+      }
+    } catch (err) {
+      st.textContent = (err && err.message) || "No pude conectar con tu PC.";
+    } finally {
+      if (scanBtn) scanBtn.disabled = false;
+    }
   }
 
   // ---- Eventos desde Kotlin ----
@@ -1666,9 +1695,7 @@
       state.savingOfflineIds.set(payload.id, Number(payload.pct || 0));
       if (!state.activeVideoId) renderLibrary();
     } else if (name === "qr_scanned" && payload && payload.value) {
-      $("pcUrlInput").value = payload.value;
-      $("settingsModal").style.display = "flex";
-      $("pcConnectForm").requestSubmit();
+      pairPcFromQr(payload.value);
     } else if (name === "qr_error" && payload && payload.message) {
       showToast(payload.message);
     }
@@ -1742,39 +1769,6 @@
       window.ChinoAndroid && window.ChinoAndroid.scanQrForPc();
     });
 
-    $("pcConnectForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const url = $("pcUrlInput").value.trim();
-      const pwd = $("pcPassInput").value;
-      const autoSync = $("pcAutoSyncCheck").checked;
-      const st = $("pcModalStatus");
-      const btn = $("pcSaveBtn");
-      btn.disabled = true;
-      st.style.display = "block";
-      st.textContent = t("preparing");
-      try {
-        const res = await nativeCall("connectPc", url, pwd, autoSync);
-        if (res && res.connected && res.overview) {
-          state.pcOnline = true;
-          state.pcOverview = res.overview;
-          const pcN = (res.overview.videos || []).length;
-          const pushedN = (res.queued_on_pc || []).length;
-          st.textContent = t("syncedToast", pcN, pushedN);
-          showToast(t("syncedToast", pcN, pushedN));
-          await refreshAll(true);
-        } else {
-          state.pcOnline = false;
-          state.pcOverview = null;
-          st.textContent = t("pcDisconnectedToast");
-          await refreshAll(true);
-        }
-      } catch (err) {
-        st.textContent = (err && err.message) || "No pude conectar con la PC.";
-      } finally {
-        btn.disabled = false;
-      }
-    });
-
     $("pcSyncNowBtn").addEventListener("click", () => refreshAll(false));
     $("syncNowQuickBtn").addEventListener("click", () => refreshAll(false));
     $("pcAutoSyncCheck").addEventListener("change", (e) => {
@@ -1784,8 +1778,6 @@
       await nativeCall("disconnectPc");
       state.pcOnline = false;
       state.pcOverview = null;
-      $("pcUrlInput").value = "";
-      $("pcPassInput").value = "";
       $("pcModalStatus").style.display = "none";
       showToast(t("pcDisconnectedToast"));
       await refreshAll(true);

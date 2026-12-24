@@ -1,5 +1,6 @@
 package com.chinotv.app
 
+import okhttp3.Dns
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -8,18 +9,93 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.net.InetAddress
 import java.net.URLEncoder
+import java.net.UnknownHostException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
- * Cliente HTTP para sincronizar Chino TV Android con la app de PC (en dos vias):
- * - Inicia sesion con clave personal (guarda cookie de sesion).
- * - Sincroniza biblioteca en dos vias via POST /api/web/sync.
- * - Descarga videos MP4 + subtitulos triples + tarjetas HSK directo al almacenamiento nativo.
+ * Resolvedor DNS con respaldo directo a Cloudflare (1.1.1.1) y Google (8.8.8.8) DoH.
+ * Evita "Unable to resolve host *.trycloudflare.com" cuando el DNS del Wi-Fi o VPN
+ * todavia no propagó el subdominio recien creado del tunel.
+ */
+class SmartDns : Dns {
+    private data class CacheEntry(val ips: List<InetAddress>, val expiresAt: Long)
+
+    private val cache = ConcurrentHashMap<String, CacheEntry>()
+    private val dohClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
+        .build()
+
+    override fun lookup(hostname: String): List<InetAddress> {
+        val now = System.currentTimeMillis()
+        cache[hostname]?.let { entry ->
+            if (entry.expiresAt > now && entry.ips.isNotEmpty()) return entry.ips
+        }
+
+        try {
+            val sys = Dns.SYSTEM.lookup(hostname)
+            if (sys.isNotEmpty()) {
+                cache[hostname] = CacheEntry(sys, now + 120_000L)
+                return sys
+            }
+        } catch (_: UnknownHostException) {
+            // Caer al respaldo DNS-over-HTTPS por IP directa (sin depender del DNS local)
+        }
+
+        val enc = URLEncoder.encode(hostname, "UTF-8")
+        val endpoints = listOf(
+            "https://1.1.1.1/dns-query?name=$enc&type=A",
+            "https://8.8.8.8/resolve?name=$enc&type=A"
+        )
+        for (url in endpoints) {
+            try {
+                val req = Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/dns-json")
+                    .get()
+                    .build()
+                dohClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use
+                    val body = resp.body?.string() ?: return@use
+                    val obj = JSONObject(body)
+                    val ans = obj.optJSONArray("Answer") ?: return@use
+                    val addrs = mutableListOf<InetAddress>()
+                    for (i in 0 until ans.length()) {
+                        val item = ans.optJSONObject(i) ?: continue
+                        if (item.optInt("type") == 1) {
+                            val ip = item.optString("data").trim()
+                            if (ip.isNotEmpty()) {
+                                try {
+                                    addrs.add(InetAddress.getByName(ip))
+                                } catch (_: Exception) {
+                                }
+                            }
+                        }
+                    }
+                    if (addrs.isNotEmpty()) {
+                        cache[hostname] = CacheEntry(addrs, now + 120_000L)
+                        return addrs
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        throw UnknownHostException("No pude encontrar tu PC en la red ($hostname). Verificá que Chino TV esté abierto en tu PC.")
+    }
+}
+
+/**
+ * Cliente HTTP para sincronizar Chino TV Android con la app de PC (en dos vias)
+ * mediante emparejamiento directo por QR (token automatico, sin claves manuales).
  */
 class PcSyncManager(private val store: LocalVideoStore) {
 
     val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .dns(SmartDns())
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
@@ -36,9 +112,13 @@ class PcSyncManager(private val store: LocalVideoStore) {
 
     private fun buildReq(path: String): Request.Builder {
         val base = baseUrl()
-        require(base.isNotEmpty()) { "No hay una PC configurada." }
+        require(base.isNotEmpty()) { "No hay una PC vinculada." }
         val clean = if (path.startsWith("/")) path else "/$path"
         val rb = Request.Builder().url(base + clean)
+        val tok = store.getPcToken()
+        if (tok.isNotBlank()) {
+            rb.header("X-Chino-Token", tok)
+        }
         val cookie = store.getPcCookie()
         if (cookie.isNotBlank()) {
             rb.header("Cookie", cookie)
@@ -58,32 +138,10 @@ class PcSyncManager(private val store: LocalVideoStore) {
         }
     }
 
-    private fun loginWithSavedPassword(): Boolean {
-        val pwd = store.getPcPassword()
-        if (pwd.isEmpty() || baseUrl().isEmpty()) return false
-        val body = JSONObject().apply {
-            put("password", pwd)
-            put("remember", true)
-        }.toString().toRequestBody(jsonMediaType)
-
-        val req = Request.Builder()
-            .url("${baseUrl()}/api/web/auth/login")
-            .post(body)
-            .build()
-        httpClient.newCall(req).execute().use { resp ->
-            if (resp.isSuccessful) {
-                captureSessionCookie(resp.headers("Set-Cookie"))
-                return true
-            }
-            return false
-        }
-    }
-
     private fun executeJson(
         method: String,
         path: String,
-        jsonBody: JSONObject? = null,
-        retryAuth: Boolean = true
+        jsonBody: JSONObject? = null
     ): JSONObject {
         val rb = buildReq(path)
         if (method == "POST") {
@@ -102,47 +160,60 @@ class PcSyncManager(private val store: LocalVideoStore) {
                 JSONObject().put("error", "Respuesta inesperada (${resp.code})")
             }
 
-            if (resp.code == 401 && retryAuth && store.getPcPassword().isNotEmpty()) {
-                if (loginWithSavedPassword()) {
-                    return executeJson(method, path, jsonBody, retryAuth = false)
-                }
-            }
-
             if (resp.code == 401) {
-                throw PcAuthException(parsed.optString("error", "Esta PC pide tu clave personal."))
+                throw PcAuthException(
+                    parsed.optString(
+                        "error",
+                        "Volvé a escanear el código QR desde Chino TV en tu PC."
+                    )
+                )
             }
             if (!resp.isSuccessful) {
-                throw RuntimeException(parsed.optString("error", "Error HTTP ${resp.code}"))
+                throw RuntimeException(parsed.optString("error", "Error de conexión (${resp.code})"))
             }
             return parsed
         }
     }
 
-    fun connect(pcUrl: String, password: String, autoSync: Boolean): JSONObject {
-        val normalized = LocalVideoStore.normalizePcUrl(pcUrl)
-        if (normalized.isEmpty()) {
-            store.clearPcConfig()
-            return JSONObject().put("ok", true).put("connected", false)
+    /**
+     * Empareja automaticamente a partir del codigo QR escaneado (sin claves ni pasos manuales).
+     * Reintenta brevemente si el tunel recien se abrio en la PC.
+     */
+    fun pairWithQr(rawQr: String, autoSync: Boolean): JSONObject {
+        val (base, token) = LocalVideoStore.parsePairingQr(rawQr)
+        if (base.isEmpty()) {
+            throw RuntimeException("El código QR escaneado no corresponde a Chino TV.")
         }
-        store.setPcUrl(normalized)
+        store.setPcUrl(base)
+        store.setPcToken(token)
         store.setAutoSyncPc(autoSync)
-        if (password.isNotEmpty()) {
-            store.setPcPassword(password)
-        }
 
-        // Revisar estado de autenticacion
-        val authStatus = executeJson("GET", "/api/web/auth/status", retryAuth = false)
-        if (authStatus.optBoolean("active") && !authStatus.optBoolean("authenticated")) {
-            val pwd = store.getPcPassword()
-            if (pwd.isEmpty()) {
-                throw PcAuthException("Tu PC tiene clave personal activa. Escribila abajo para conectar.")
-            }
-            val loggedIn = loginWithSavedPassword()
-            if (!loggedIn) {
-                throw PcAuthException("Clave incorrecta para tu PC.")
+        var lastErr: Exception? = null
+        for (attempt in 1..3) {
+            try {
+                if (token.isNotEmpty()) {
+                    try {
+                        executeJson("POST", "/api/web/pair", JSONObject().put("token", token))
+                    } catch (e: PcAuthException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Compatibilidad con versiones anteriores de PC que no tengan /api/web/pair
+                    }
+                }
+                return syncNow(pushLocal = autoSync)
+            } catch (e: PcAuthException) {
+                throw e
+            } catch (e: Exception) {
+                lastErr = e
+                if (attempt < 3) {
+                    try {
+                        Thread.sleep(1500L)
+                    } catch (_: InterruptedException) {
+                    }
+                }
             }
         }
-        return syncNow(pushLocal = autoSync)
+        throw lastErr ?: RuntimeException("No pude conectar con tu PC.")
     }
 
     fun syncNow(pushLocal: Boolean = store.isAutoSyncPc()): JSONObject {
@@ -177,7 +248,6 @@ class PcSyncManager(private val store: LocalVideoStore) {
         } catch (e: PcAuthException) {
             throw e
         } catch (_: Exception) {
-            // Respaldo para servidores PC de una version anterior sin /api/web/sync
             val ov = executeJson("GET", "/api/web/overview")
             JSONObject().apply {
                 put("ok", true)
@@ -200,8 +270,6 @@ class PcSyncManager(private val store: LocalVideoStore) {
         syncRes.put("connected", true)
         return syncRes
     }
-
-    fun fetchOverview(): JSONObject = executeJson("GET", "/api/web/overview")
 
     fun fetchVideoPlayback(vid: String, lang: String): JSONObject {
         val q = if (lang == "en") "?lang=en" else ""
@@ -241,7 +309,6 @@ class PcSyncManager(private val store: LocalVideoStore) {
         val videoMeta = play.optJSONObject("video") ?: throw RuntimeException("Video no encontrado en tu PC.")
         val cues = play.optJSONArray("cues") ?: JSONArray()
 
-        // Intentar traer ingles si ya esta disponible o generarlo
         var hasEn = play.optBoolean("has_en", false)
         if (!hasEn && cues.length() > 0) {
             try {

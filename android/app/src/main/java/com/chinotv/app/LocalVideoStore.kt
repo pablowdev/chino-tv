@@ -35,6 +35,12 @@ class LocalVideoStore(context: Context) {
         prefs.edit().putString("pc_password", password).apply()
     }
 
+    fun getPcToken(): String = (prefs.getString("pc_token", "") ?: "").trim()
+
+    fun setPcToken(token: String) {
+        prefs.edit().putString("pc_token", token.trim()).apply()
+    }
+
     fun getPcCookie(): String = prefs.getString("pc_cookie", "") ?: ""
 
     fun setPcCookie(cookie: String) {
@@ -51,27 +57,47 @@ class LocalVideoStore(context: Context) {
         prefs.edit()
             .remove("pc_url")
             .remove("pc_password")
+            .remove("pc_token")
             .remove("pc_cookie")
             .apply()
     }
 
     fun getPcConfigJson(): JSONObject = JSONObject().apply {
         put("pc_url", getPcUrl())
-        put("has_password", getPcPassword().isNotEmpty())
+        put("has_token", getPcToken().isNotEmpty())
         put("auto_sync_pc", isAutoSyncPc())
     }
 
     companion object {
         private val SAFE_ID_RE = Regex("^[A-Za-z0-9_-]{3,40}$")
+        private val PAIR_TOKEN_RE = Regex("[?&]k=([A-Za-z0-9_-]{8,96})")
+        private val PATH_TOKEN_RE = Regex("/t/([A-Za-z0-9_-]{12,64})(/.*)?$")
+
+        fun parsePairingQr(raw: String): Pair<String, String> {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return Pair("", "")
+            var token = ""
+            PAIR_TOKEN_RE.find(trimmed)?.let { token = it.groupValues[1] }
+            var withoutQuery = trimmed.substringBefore("?").substringBefore("#")
+            if (token.isEmpty()) {
+                PATH_TOKEN_RE.find(withoutQuery)?.let {
+                    token = it.groupValues[1]
+                    withoutQuery = withoutQuery.substring(0, it.range.first)
+                }
+            }
+            withoutQuery = withoutQuery.replace(Regex("/(pair|app|youtube|instalar)/?$", RegexOption.IGNORE_CASE), "")
+            val base = normalizePcUrl(withoutQuery)
+            return Pair(base, token)
+        }
 
         fun normalizePcUrl(raw: String): String {
             var s = raw.trim()
             if (s.isEmpty()) return ""
+            s = s.substringBefore("?").substringBefore("#")
             if (!s.startsWith("http://", ignoreCase = true) && !s.startsWith("https://", ignoreCase = true)) {
                 s = "https://$s"
             }
-            // Si el QR o enlace trae /app/ o /youtube/ al final, dejar la raiz del servidor
-            s = s.replace(Regex("/(app|youtube|instalar)/?$", RegexOption.IGNORE_CASE), "")
+            s = s.replace(Regex("/(pair|app|youtube|instalar)/?$", RegexOption.IGNORE_CASE), "")
             return s.trimEnd('/')
         }
 

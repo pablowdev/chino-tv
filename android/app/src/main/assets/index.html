@@ -312,24 +312,22 @@
           <div class="section-mini-title" style="margin:0;" data-i18n="pcSecTitle">Sincronizar con tu PC (opcional)</div>
           <span id="pcConnPill" class="pill pill-muted">...</span>
         </div>
-        <p class="muted small" style="margin:0 0 10px;" data-i18n="pcSecDesc">Si también usás Chino TV en Windows, escaneá el código QR de tu PC para ver tus videos de ambos lados y bajar copias sin conexión.</p>
+        <p class="muted small" style="margin:0 0 12px;" data-i18n="pcSecDesc">Abrí Chino TV en tu PC y escaneá el código QR. Quedan vinculados al instante sin escribir claves.</p>
 
-        <button type="button" class="btn btn-subtle btn-block" id="scanQrBtn" style="margin-bottom:10px;" data-i18n="scanQrBtn">📷 Escanear código QR de tu PC</button>
+        <button type="button" class="btn btn-primary btn-block" id="scanQrBtn" data-i18n="scanQrBtn">📷 Escanear código QR de tu PC</button>
 
-        <form id="pcConnectForm" class="pc-form">
-          <input id="pcUrlInput" type="url" data-i18n-placeholder="pcUrlPh" placeholder="Enlace de Chino TV en tu PC (https://...)" autocomplete="off" spellcheck="false">
-          <input id="pcPassInput" type="password" data-i18n-placeholder="pcPassPh" placeholder="Clave personal de tu PC (si configuraste una)" autocomplete="off">
-          <label class="toggle-inline">
+        <div id="pcModalStatus" class="muted small" style="display:none; margin-top:10px;"></div>
+
+        <div id="pcConnectedControls" style="display:none; margin-top:12px;">
+          <label class="toggle-inline" style="margin-bottom:10px;">
             <input type="checkbox" id="pcAutoSyncCheck" checked>
             <span data-i18n="pcAutoSyncLabel">Enviar automáticamente a mi PC los videos que agregue acá</span>
           </label>
-          <div id="pcModalStatus" class="muted small" style="display:none;"></div>
           <div class="row-gap">
-            <button type="submit" class="btn btn-primary btn-sm grow" id="pcSaveBtn" data-i18n="pcConnectBtn">Conectar y sincronizar</button>
-            <button type="button" class="btn btn-subtle btn-sm" id="pcSyncNowBtn" style="display:none;" data-i18n="syncNowBtn">🔄 Sincronizar</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="pcDisconnectBtn" style="display:none;" data-i18n="disconnectBtn">Desconectar</button>
+            <button type="button" class="btn btn-subtle btn-sm grow" id="pcSyncNowBtn" data-i18n="syncNowBtn">🔄 Sincronizar</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="pcDisconnectBtn" data-i18n="disconnectBtn">Desconectar</button>
           </div>
-        </form>
+        </div>
       </div>
     </div>
   </div>

@@ -96,6 +96,7 @@ class MainActivity : AppCompatActivity() {
             store = store,
             pcClientProvider = { pcSync.httpClient },
             pcBaseUrlProvider = { store.getPcUrl() },
+            pcTokenProvider = { store.getPcToken() },
             pcCookieProvider = { store.getPcCookie() }
         )
         mediaServer.start()

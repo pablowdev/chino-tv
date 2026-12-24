@@ -43,11 +43,11 @@ SESSION_COOKIE = "chinotv_session"
 SESSION_REMEMBER_SEC = 30 * 24 * 3600
 SESSION_SHORT_SEC = 12 * 3600
 PUBLIC_PATHS = {
-    "/", "/app", "/app/", "/youtube", "/youtube/",
+    "/", "/app", "/app/", "/youtube", "/youtube/", "/pair",
     "/app/styles.css", "/app/app.js", "/app/offline.js", "/app/mandarin-dict.json", "/app/sw.js",
     "/youtube/app.webmanifest", "/youtube/sw.js",
     "/youtube/icono-192.png", "/youtube/icono-512.png",
-    "/api/web/auth/status", "/api/web/auth/login", "/api/web/auth/logout",
+    "/api/web/auth/status", "/api/web/auth/login", "/api/web/auth/logout", "/api/web/pair",
 }
 TOKEN_PREFIX_RE = re.compile(r"^/t/([A-Za-z0-9_-]{12,64})(/.*)?$")
 _login_fails = {}
@@ -328,6 +328,26 @@ def ensure_stremio_token(datos_dir):
     return seg["token_stremio"]
 
 
+def ensure_auto_pairing_security(datos_dir, active=True):
+    """Activa la proteccion automatica por token QR (sin obligar al usuario a inventar ni escribir claves)."""
+    conf = _read_config_file(datos_dir)
+    seg = dict(conf.get("seguridad") or {})
+    changed = False
+    if not seg.get("secreto_sesion"):
+        seg["secreto_sesion"] = secrets.token_hex(32)
+        changed = True
+    if not seg.get("token_stremio"):
+        seg["token_stremio"] = secrets.token_urlsafe(18)
+        changed = True
+    if bool(seg.get("activa")) != bool(active):
+        seg["activa"] = bool(active)
+        changed = True
+    if changed:
+        conf["seguridad"] = seg
+        _write_config_file(datos_dir, conf)
+    return seg
+
+
 def _sign_session(secret, ttl_sec):
     exp = int(time.time()) + int(ttl_sec)
     msg = f"v1.{exp}".encode("ascii")
@@ -357,7 +377,10 @@ def _security_cfg(srv):
 
 def security_active(srv):
     seg = _security_cfg(srv)
-    return bool(seg.get("activa") and seg.get("clave_hash") and seg.get("clave_salt"))
+    return bool(
+        seg.get("activa")
+        and (seg.get("token_stremio") or (seg.get("clave_hash") and seg.get("clave_salt")))
+    )
 
 
 def is_remote_request(handler):
@@ -401,6 +424,21 @@ def is_tailscale_request(handler):
     return fwd_host.endswith(".ts.net")
 
 
+def _header_token_from(handler):
+    tok = (handler.headers.get("X-Chino-Token") or "").strip()
+    if tok:
+        return tok
+    auth = (handler.headers.get("Authorization") or "").strip()
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    return ""
+
+
+def _token_matches(candidate, seg):
+    expected = (seg or {}).get("token_stremio") or ""
+    return bool(candidate and expected and hmac.compare_digest(candidate, expected))
+
+
 def check_auth(handler, srv):
     """Devuelve (autenticado: bool, via: str)."""
     if not security_active(srv):
@@ -408,6 +446,8 @@ def check_auth(handler, srv):
     if getattr(handler, "_token_auth", False):
         return True, "token"
     seg = _security_cfg(srv)
+    if _token_matches(_header_token_from(handler), seg):
+        return True, "token"
     if _verify_session(_session_cookie_from(handler), seg.get("secreto_sesion") or ""):
         return True, "cookie"
     if not is_remote_request(handler) and not seg.get("pedir_en_local"):
@@ -1098,6 +1138,26 @@ def handle_get(handler, srv, path):
     if path in ("/", "/app", "/app/", "/youtube", "/youtube/"):
         _serve_asset(handler, "index.html", "text/html; charset=utf-8")
         return True
+    if path == "/pair":
+        seg = _security_cfg(srv)
+        cand = (query.get("k") or [""])[0].strip()
+        if security_active(srv) and not _token_matches(cand, seg):
+            handler.send(401, '{"error":"Código QR vencido o inválido."}')
+            return True
+        secret = seg.get("secreto_sesion") or ""
+        if not secret:
+            secret = ensure_auto_pairing_security(srv.DATOS, active=bool(seg.get("activa")))["secreto_sesion"]
+        tok = _sign_session(secret, SESSION_REMEMBER_SEC)
+        is_https = (handler.headers.get("X-Forwarded-Proto") or "").lower() == "https"
+        parts = [f"{SESSION_COOKIE}={tok}", "Path=/", "HttpOnly", "SameSite=Lax", f"Max-Age={SESSION_REMEMBER_SEC}"]
+        if is_https:
+            parts.append("Secure")
+        handler.send_response(302)
+        handler.send_header("Set-Cookie", "; ".join(parts))
+        handler.send_header("Location", "/app/")
+        handler.send_header("Content-Length", "0")
+        handler.end_headers()
+        return True
     if path == "/app/styles.css":
         _serve_asset(handler, "styles.css", "text/css; charset=utf-8")
         return True
@@ -1288,6 +1348,31 @@ def handle_post(handler, srv, path):
             handler,
             {"ok": True},
             f"{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
+        )
+        return True
+
+    if path == "/api/web/pair":
+        seg = _security_cfg(srv)
+        cand = str(body.get("token") or body.get("k") or _header_token_from(handler) or "").strip()
+        if security_active(srv) and not _token_matches(cand, seg):
+            handler.send(401, '{"error":"Código QR vencido o inválido. Escaneá de nuevo desde tu PC."}')
+            return True
+        secret = seg.get("secreto_sesion") or ""
+        if not secret:
+            secret = ensure_auto_pairing_security(srv.DATOS, active=bool(seg.get("activa")))["secreto_sesion"]
+        tok = _sign_session(secret, SESSION_REMEMBER_SEC)
+        is_https = (handler.headers.get("X-Forwarded-Proto") or "").lower() == "https"
+        parts = [f"{SESSION_COOKIE}={tok}", "Path=/", "HttpOnly", "SameSite=Lax", f"Max-Age={SESSION_REMEMBER_SEC}"]
+        if is_https:
+            parts.append("Secure")
+        _send_json_with_cookie(
+            handler,
+            {
+                "ok": True,
+                "via": "token",
+                "overview": overview_data(srv, handler.base(), is_remote=is_remote_request(handler)),
+            },
+            "; ".join(parts),
         )
         return True
 

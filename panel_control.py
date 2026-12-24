@@ -3,15 +3,14 @@ Chino TV — Panel de Control único para Windows.
 
 Centraliza todo en una ventana simple:
 - Estado en vivo de Chino TV (127.0.0.1:7010) y del descargador HD local (127.0.0.1:8766).
-- Configuración rápida: navegador para YouTube, carpeta de videos y clave personal de acceso.
-- Código QR y enlace para abrir en el celular (acceso directo HTTPS opcional con clave personal).
+- Configuración rápida: navegador para YouTube y carpeta de videos.
+- Código QR instantáneo para vincular el celular sin escribir claves ni botones extra.
 """
 import argparse
 import ctypes
 import json
 import os
 import re
-import secrets
 import shutil
 import socket
 import subprocess
@@ -19,10 +18,11 @@ import sys
 import threading
 import time
 import tkinter as tk
+import urllib.parse
 import urllib.request
 import webbrowser
 from pathlib import Path
-from tkinter import filedialog, messagebox, simpledialog, ttk
+from tkinter import filedialog, messagebox, ttk
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -296,7 +296,7 @@ def draw_qr_on_canvas(canvas: tk.Canvas, url: str, pad: int = 12) -> None:
     h = int(canvas["height"])
     canvas.create_rectangle(0, 0, w, h, fill="#ffffff", outline="")
     if not url:
-        canvas.create_text(w // 2, h // 2, text="Sin enlace", fill="#334155", font=("Segoe UI", 10))
+        canvas.create_text(w // 2, h // 2, text="Preparando QR...", fill="#334155", font=("Segoe UI", 10))
         return
     try:
         matrix = qr_simple.make_qr_matrix(url)
@@ -332,22 +332,20 @@ class ChinoTVPanel:
         self.dl_proc: subprocess.Popen | None = None
         self.tunnel_proc: subprocess.Popen | None = None
         self.tunnel_url: str | None = None
+        self.tunnel_preparing: bool = False
         self.last_qr_url: str = ""
-        self.session_pin_plain: str = ""
 
         self.cookie_var = tk.StringVar(value=self._load_cookie_mode())
         self.folder_var = tk.StringVar(value=default_videos_folder())
-        self.sec_active_var = tk.BooleanVar(value=bool((read_config().get("seguridad") or {}).get("activa")))
-        self.url_var = tk.StringVar(value=f"http://127.0.0.1:{ADDON_PORT}/app/")
-        self.qr_caption_var = tk.StringVar(value="Activá el acceso para abrir desde tu celular")
-        self.key_display_var = tk.StringVar(value="")
+        self.url_var = tk.StringVar(value="")
+        self.qr_caption_var = tk.StringVar(value="Preparando código QR para tu celular...")
 
         self._build_ui()
         self._fit_window()
         enable_dark_titlebar(self.root)
-        self._refresh_key_label()
         if auto_start_services:
             self._ensure_services_running()
+            self._start_tunnel_auto()
         if auto_open_browser:
             threading.Thread(target=self._wait_and_open_browser, daemon=True).start()
         self._poll_status()
@@ -495,33 +493,9 @@ class ChinoTVPanel:
             highlightbackground=BORDER, highlightthickness=1, font=("Segoe UI", 9),
         ).pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=self._s(4))
 
-        # Personal access password
-        sec_box = tk.Frame(
-            left, bg=CARD_2, highlightbackground=BORDER, highlightthickness=1,
-            padx=self._s(12), pady=self._s(10),
-        )
-        sec_box.pack(fill=tk.X, pady=(0, self._s(12)))
-        tk.Label(sec_box, text="Clave personal de acceso", bg=CARD_2, fg=MUTED, font=("Segoe UI", 9)).pack(anchor="w")
-
-        k_row = tk.Frame(sec_box, bg=CARD_2)
-        k_row.pack(fill=tk.X, pady=(self._s(5), self._s(6)))
-        self._btn(k_row, "Cambiar clave", self._change_password, bg=CARD).pack(side=tk.RIGHT, padx=(self._s(8), 0))
-        tk.Label(k_row, textvariable=self.key_display_var, bg=CARD_2, fg=TEXT, font=("Consolas", 10, "bold"), anchor="w").pack(
-            side=tk.LEFT, fill=tk.X, expand=True
-        )
-
-        tk.Checkbutton(
-            sec_box,
-            text="Pedir clave al entrar desde afuera",
-            variable=self.sec_active_var,
-            command=self._toggle_security,
-            bg=CARD_2, fg=TEXT, selectcolor=BG, activebackground=CARD_2, activeforeground=TEXT,
-            font=("Segoe UI", 9),
-        ).pack(anchor="w")
-
         # Downloader service toggle + main buttons
         svc_row = tk.Frame(left, bg=CARD)
-        svc_row.pack(fill=tk.X, pady=(0, self._s(8)))
+        svc_row.pack(fill=tk.X, pady=(self._s(6), self._s(8)))
         self.dl_btn = self._btn(svc_row, "Prender descargador HD", self._toggle_downloader, bg=CARD_2)
         self.dl_btn.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, self._s(6)))
         self.web_btn = self._btn(svc_row, "Iniciar Chino TV", self._start_addon_if_needed, bg=CARD_2)
@@ -539,41 +513,37 @@ class ChinoTVPanel:
         )
         right.grid(row=0, column=1, sticky="nsew", padx=(self._s(10), 0))
 
-        tk.Label(right, text="Abrir en tu celular", bg=CARD, fg=TEXT, font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(0, self._s(10)))
+        tk.Label(right, text="Conectar tu celular", bg=CARD, fg=TEXT, font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(0, self._s(10)))
 
-        qr_px = self._s(188)
+        qr_px = self._s(204)
         qr_frame = tk.Frame(right, bg="#ffffff", padx=4, pady=4)
-        qr_frame.pack(pady=(self._s(2), self._s(8)))
+        qr_frame.pack(pady=(self._s(2), self._s(10)))
         self.qr_canvas = tk.Canvas(qr_frame, width=qr_px, height=qr_px, bg="#ffffff", highlightthickness=0)
         self.qr_canvas.pack()
 
         tk.Label(
             right, textvariable=self.qr_caption_var, bg=CARD, fg=MUTED,
             font=("Segoe UI", 9), wraplength=self._s(340), justify="center",
-        ).pack(pady=(0, self._s(8)))
+        ).pack(pady=(0, self._s(10)))
 
-        url_row = tk.Frame(right, bg=CARD)
-        url_row.pack(fill=tk.X, pady=(0, self._s(10)))
-        self._btn(url_row, "Copiar", self._copy_url, bg=CARD_2).pack(side=tk.RIGHT, padx=(self._s(6), 0))
-        tk.Entry(
-            url_row, textvariable=self.url_var, state="readonly", readonlybackground="#0d131f", fg=BLUE,
-            relief=tk.FLAT, highlightbackground=BORDER, highlightthickness=1, font=("Consolas", 9),
-        ).pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=self._s(4))
-
+        action_row = tk.Frame(right, bg=CARD)
+        action_row.pack(fill=tk.X, pady=(0, self._s(8)))
         self.tunnel_btn = self._btn(
-            right,
-            "📱 Activar acceso desde el celular",
+            action_row,
+            "Preparando conexión...",
             self._toggle_tunnel,
             bg="#1f3b5c",
             fg="#ffffff",
             bold=True,
-            pady=7,
+            pady=6,
         )
-        self.tunnel_btn.pack(fill=tk.X, pady=(0, self._s(8)))
+        self.tunnel_btn.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, self._s(6)))
+        self.copy_btn = self._btn(action_row, "Copiar enlace", self._copy_url, bg=CARD_2, pady=6)
+        self.copy_btn.pack(side=tk.RIGHT)
 
         tk.Label(
             right,
-            text="Tus videos y tu clave quedan siempre en tu propia PC.",
+            text="Escaneá el QR desde la app de Android o la cámara del celular. Tus videos quedan siempre en tu propia PC.",
             bg=CARD, fg=MUTED, font=("Segoe UI", 8), wraplength=self._s(340), justify="center",
         ).pack(side=tk.BOTTOM, pady=(self._s(6), 0))
 
@@ -603,18 +573,6 @@ class ChinoTVPanel:
             pady=self._s(pady),
         )
 
-    def _refresh_key_label(self) -> None:
-        seg = (read_config().get("seguridad") or {})
-        has_key = bool(seg.get("clave_hash"))
-        active = bool(seg.get("activa") and has_key)
-        self.sec_active_var.set(active)
-        if not has_key:
-            self.key_display_var.set("Sin configurar")
-        elif self.session_pin_plain:
-            self.key_display_var.set(f"{self.session_pin_plain}  (guardada)")
-        else:
-            self.key_display_var.set("••••••  (activa)" if active else "••••••  (pausada)")
-
     def _save_cookie_mode(self) -> None:
         conf = read_config()
         dl = dict(conf.get("descargador") or {})
@@ -636,42 +594,11 @@ class ChinoTVPanel:
         os.makedirs(folder, exist_ok=True)
         os.startfile(folder)
 
-    def _change_password(self) -> None:
-        pwd = simpledialog.askstring(
-            "Clave personal de Chino TV",
-            "Elegí una clave personal (mínimo 4 caracteres) para entrar desde afuera:",
-            show="*",
-            parent=self.root,
-        )
-        if pwd is None:
-            return
-        try:
-            web_app.set_access_password(str(DATOS), pwd, active=True)
-            self.session_pin_plain = ""
-            self._refresh_key_label()
-            messagebox.showinfo("Clave guardada", "Tu clave personal quedó activa. Al entrar desde afuera te la va a pedir.")
-        except ValueError as exc:
-            messagebox.showwarning("Clave inválida", str(exc))
-
-    def _toggle_security(self) -> None:
-        want = bool(self.sec_active_var.get())
-        if not want and self.tunnel_proc and self.tunnel_proc.poll() is None:
-            self.sec_active_var.set(True)
-            messagebox.showwarning(
-                "Acceso activo",
-                "Mientras el acceso desde el celular esté prendido, la clave personal queda activa para proteger tu biblioteca.",
-            )
-            return
-        seg = (read_config().get("seguridad") or {})
-        if want and not seg.get("clave_hash"):
-            self._change_password()
-            return
-        try:
-            web_app.set_security_enabled(str(DATOS), want)
-            self._refresh_key_label()
-        except ValueError as exc:
-            self.sec_active_var.set(False)
-            messagebox.showwarning("Falta clave", str(exc))
+    def _start_tunnel_auto(self) -> None:
+        if find_cloudflared():
+            self._start_tunnel(silent=True)
+        else:
+            self._update_qr_and_url()
 
     def _start_addon_if_needed(self, silent: bool = False) -> None:
         if is_port_open(ADDON_PORT):
@@ -714,43 +641,28 @@ class ChinoTVPanel:
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
 
-    def _toggle_tunnel(self) -> None:
+    def _start_tunnel(self, silent: bool = False) -> None:
         if self.tunnel_proc and self.tunnel_proc.poll() is None:
-            kill_proc(self.tunnel_proc)
-            self.tunnel_proc = None
-            self.tunnel_url = None
-            self._update_qr_and_url()
             return
-
         cf = find_cloudflared()
         if not cf:
-            messagebox.showwarning(
-                "Componente faltante",
-                "Falta un componente necesario para el acceso desde el celular.\n\n"
-                "Volvé a ejecutar el instalador de Chino TV para repararlo automáticamente.",
-            )
+            if not silent:
+                messagebox.showwarning(
+                    "Componente faltante",
+                    "Falta un componente necesario para el acceso desde el celular.\n\n"
+                    "Volvé a ejecutar el instalador de Chino TV para repararlo automáticamente.",
+                )
             return
 
-        # Seguridad obligatoria antes de abrir acceso remoto
-        seg = (read_config().get("seguridad") or {})
-        if not seg.get("clave_hash"):
-            pin = f"{secrets.randbelow(900000) + 100000}"
-            web_app.set_access_password(str(DATOS), pin, active=True)
-            self.session_pin_plain = pin
-            self._refresh_key_label()
-            messagebox.showinfo(
-                "Clave generada automáticamente",
-                f"Antes de activar el acceso desde el celular generé tu clave personal:\n\n  {pin}\n\n"
-                "Podés cambiarla cuando quieras desde 'Cambiar clave'.",
-            )
-        elif not seg.get("activa"):
-            web_app.set_security_enabled(str(DATOS), True)
-            self._refresh_key_label()
+        # Activar proteccion automatica por token QR (sin claves que el usuario tenga que escribir)
+        web_app.ensure_auto_pairing_security(str(DATOS), active=True)
 
         if not is_port_open(ADDON_PORT):
-            self._start_addon_if_needed()
+            self._start_addon_if_needed(silent=True)
 
-        self.tunnel_btn.configure(text="Conectando...", state=tk.DISABLED)
+        self.tunnel_preparing = True
+        self.tunnel_url = None
+        self._update_qr_and_url()
         cmd = [cf, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{ADDON_PORT}"]
         self.tunnel_proc = subprocess.Popen(
             cmd,
@@ -763,42 +675,99 @@ class ChinoTVPanel:
         )
         threading.Thread(target=self._watch_tunnel_output, args=(self.tunnel_proc,), daemon=True).start()
 
+    def _toggle_tunnel(self) -> None:
+        if self.tunnel_proc and self.tunnel_proc.poll() is None:
+            kill_proc(self.tunnel_proc)
+            self.tunnel_proc = None
+            self.tunnel_url = None
+            self.tunnel_preparing = False
+            self._update_qr_and_url()
+            return
+        self._start_tunnel(silent=False)
+
+    def _wait_dns_ready(self, url: str, proc: subprocess.Popen, max_s: float = 14.0) -> None:
+        """Espera unos segundos a que el subdominio del tunel propague en DNS antes de mostrar el QR como listo."""
+        host = urllib.parse.urlsplit(url).hostname or ""
+        if not host:
+            return
+        deadline = time.monotonic() + max_s
+        while time.monotonic() < deadline and proc.poll() is None:
+            try:
+                req = urllib.request.Request(
+                    f"https://1.1.1.1/dns-query?name={urllib.parse.quote(host)}&type=A",
+                    headers={"Accept": "application/dns-json"},
+                )
+                with urllib.request.urlopen(req, timeout=3) as r:
+                    data = json.loads(r.read().decode("utf-8", "replace"))
+                    if any(a.get("type") == 1 for a in (data.get("Answer") or [])):
+                        time.sleep(1.5)
+                        return
+            except Exception:
+                pass
+            time.sleep(1.0)
+
     def _watch_tunnel_output(self, proc: subprocess.Popen) -> None:
         assert proc.stdout is not None
+        found_url = None
         for line in proc.stdout:
             m = TRYCF_RE.search(line)
-            if m and not self.tunnel_url:
-                self.tunnel_url = m.group(0).rstrip("/")
-                self.root.after(0, self._update_qr_and_url)
+            if m and not found_url:
+                found_url = m.group(0).rstrip("/")
+                threading.Thread(
+                    target=self._publish_tunnel_when_ready,
+                    args=(found_url, proc),
+                    daemon=True,
+                ).start()
         self.root.after(0, self._on_tunnel_exit)
+
+    def _publish_tunnel_when_ready(self, url: str, proc: subprocess.Popen) -> None:
+        self._wait_dns_ready(url, proc)
+        if proc.poll() is None and self.tunnel_proc is proc:
+            self.tunnel_url = url
+            self.tunnel_preparing = False
+            self.root.after(0, self._update_qr_and_url)
 
     def _on_tunnel_exit(self) -> None:
         if self.tunnel_proc and self.tunnel_proc.poll() is not None:
             self.tunnel_proc = None
             self.tunnel_url = None
+            self.tunnel_preparing = False
             self._update_qr_and_url()
 
     def _active_base_url(self) -> tuple[str, str]:
         if self.tunnel_url:
-            return self.tunnel_url, "Listo · escaneá el código QR desde tu celular"
-        return f"http://127.0.0.1:{ADDON_PORT}", "Solo en esta PC · activá el botón de abajo para abrir en tu celular"
+            return self.tunnel_url, "Listo · escaneá el QR desde Chino TV en tu celular"
+        if self.tunnel_preparing:
+            return "", "Preparando código QR..."
+        return f"http://127.0.0.1:{ADDON_PORT}", "Conexión pausada · tocá el botón de abajo para mostrar el QR"
+
+    def _pairing_qr_url(self) -> tuple[str, str]:
+        base, caption = self._active_base_url()
+        if not base:
+            return "", caption
+        if self.tunnel_url:
+            tok = web_app.ensure_stremio_token(str(DATOS))
+            return f"{base}/pair?k={urllib.parse.quote(tok, safe='')}", caption
+        return f"{base}/app/", caption
 
     def _update_qr_and_url(self) -> None:
-        base, caption = self._active_base_url()
-        full_url = f"{base}/app/"
-        self.url_var.set(full_url)
+        qr_url, caption = self._pairing_qr_url()
+        self.url_var.set(qr_url)
         self.qr_caption_var.set(caption)
-        if full_url != self.last_qr_url:
-            self.last_qr_url = full_url
-            draw_qr_on_canvas(self.qr_canvas, full_url)
+        if qr_url != self.last_qr_url:
+            self.last_qr_url = qr_url
+            draw_qr_on_canvas(self.qr_canvas, qr_url)
 
         tunnel_running = bool(self.tunnel_proc and self.tunnel_proc.poll() is None)
         if tunnel_running and self.tunnel_url:
-            self.tunnel_btn.configure(text="Desactivar acceso desde el celular", state=tk.NORMAL, bg="#7f1d1d")
-        elif tunnel_running:
-            self.tunnel_btn.configure(text="Conectando...", state=tk.DISABLED, bg="#1f3b5c")
+            self.tunnel_btn.configure(text="Pausar conexión celular", state=tk.NORMAL, bg="#263248")
+            self.copy_btn.configure(state=tk.NORMAL)
+        elif tunnel_running or self.tunnel_preparing:
+            self.tunnel_btn.configure(text="Preparando QR...", state=tk.DISABLED, bg="#1f3b5c")
+            self.copy_btn.configure(state=tk.DISABLED)
         else:
-            self.tunnel_btn.configure(text="📱 Activar acceso desde el celular", state=tk.NORMAL, bg="#1f3b5c")
+            self.tunnel_btn.configure(text="📱 Activar conexión celular", state=tk.NORMAL, bg="#1f3b5c")
+            self.copy_btn.configure(state=tk.DISABLED)
 
     def _poll_status(self) -> None:
         addon_info = probe_http_json(f"http://127.0.0.1:{ADDON_PORT}/estado")
@@ -821,9 +790,11 @@ class ChinoTVPanel:
             self.dl_btn.configure(text="Prender descargador HD", state=tk.NORMAL)
 
         if self.tunnel_url and self.tunnel_proc and self.tunnel_proc.poll() is None:
-            self.pill_tunnel.configure(text="● Celular: conectado", fg="#7ee787")
+            self.pill_tunnel.configure(text="● Celular: listo", fg="#7ee787")
+        elif self.tunnel_preparing:
+            self.pill_tunnel.configure(text="● Celular: preparando...", fg=BLUE)
         else:
-            self.pill_tunnel.configure(text="● Celular: apagado", fg=MUTED)
+            self.pill_tunnel.configure(text="● Celular: pausado", fg=MUTED)
 
         self._update_qr_and_url()
         self.root.after(2000, self._poll_status)
@@ -840,6 +811,8 @@ class ChinoTVPanel:
 
     def _open_stremio_dialog(self) -> None:
         base, _ = self._active_base_url()
+        if not base:
+            base = f"http://127.0.0.1:{ADDON_PORT}"
         seg = (read_config().get("seguridad") or {})
         stremio_base = base
         if seg.get("activa"):

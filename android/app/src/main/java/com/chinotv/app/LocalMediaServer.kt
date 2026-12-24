@@ -23,6 +23,7 @@ class LocalMediaServer(
     private val store: LocalVideoStore,
     private val pcClientProvider: () -> OkHttpClient,
     private val pcBaseUrlProvider: () -> String,
+    private val pcTokenProvider: () -> String,
     private val pcCookieProvider: () -> String
 ) {
     val token: String = ByteArray(16).also { SecureRandom().nextBytes(it) }
@@ -197,6 +198,10 @@ class LocalMediaServer(
         val reqBuilder = Request.Builder().url(base + remoteRel)
         if (!rangeHeader.isNullOrBlank()) {
             reqBuilder.header("Range", rangeHeader)
+        }
+        val tok = pcTokenProvider()
+        if (tok.isNotBlank()) {
+            reqBuilder.header("X-Chino-Token", tok)
         }
         val cookie = pcCookieProvider()
         if (cookie.isNotBlank()) {
