@@ -1,0 +1,2054 @@
+"""
+Addon de Stremio para aprender mandarin: subtitulos 中文 / pinyin / espanol.
+
+- Busca subtitulos en chino del video en OpenSubtitles (addon publico de Stremio).
+- Los pasa a chino simplificado y genera el pinyin con tonos, agrupado por palabras
+  y con un color por tono.
+- Espanol, de mejor a peor:
+    1. subtitulos en espanol hechos por personas, alineados por tiempo con el chino;
+    2. ingles hecho por personas (o el ingles de un subtitulo bilingue) traducido al espanol;
+    3. traduccion automatica desde el chino (Argos Translate, local, sin cuentas ni claves).
+- Cuatro modos, cada uno es un addon aparte en Stremio (mismo servidor):
+    /manifest.json          中文+Pinyin+Español
+    /pinyin/manifest.json   中文+Pinyin
+    /espanol/manifest.json  中文+Español
+    /hanzi/manifest.json    中文 solo
+- Por cada episodio que miras, agrega a Anki las palabras que todavia no estudiaste
+  (lo hace anki_helper.py con el Python del propio Anki, solo con Anki cerrado).
+
+Uso:  venv\\Scripts\\python.exe server.py [--public URL] [--sin-tareas]     (escucha en 127.0.0.1:7010)
+Pagina con los enlaces de instalacion:  <URL>/instalar
+"""
+import gc
+import hashlib
+import html
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import requests
+
+import web_app
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+# En uso, todo vive junto a server.py. "equipo.cmd probar" los separa para probar otra copia sin tocar nada:
+#   CHINOTV_DATOS     donde se escribe (cache, videos, anki, ajustes, registro)
+#   CHINOTV_RECURSOS  de donde se leen los modelos (son varios GB: no se copian)
+DATOS = os.environ.get("CHINOTV_DATOS") or HERE
+RECURSOS = os.environ.get("CHINOTV_RECURSOS") or HERE
+CACHE = os.path.join(DATOS, "cache")
+DATA = os.path.join(HERE, "data")
+ANKI_DIR = os.path.join(DATOS, "anki")
+for _d in (CACHE, DATA, ANKI_DIR):
+    os.makedirs(_d, exist_ok=True)
+
+PORT = int(os.environ.get("PORT", "7010"))
+PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")
+OS_ADDON = "https://opensubtitles-v3.strem.io"
+CINEMETA = "https://v3-cinemeta.strem.io"
+VERSION = "2.5.1"
+DATA_VERSION = 3  # cambiarlo invalida la cache de subtitulos procesados
+LANG = "zho"  # codigo ISO real: la tele lo muestra dentro del grupo "Chino / 中文"
+
+ZH_CODES = {"zho", "chi", "zh", "zht", "zhs", "ze", "zh-cn", "zh-tw", "cmn"}
+ES_CODES = {"spa", "spn", "spl", "ea", "es", "esp", "es-es", "es-mx", "es-419", "es-la"}
+EN_CODES = {"eng", "en"}
+
+MODES = {
+    "completo": {
+        "id": "org.local.triplesubs.zh",
+        "name": "中文+Pinyin+Español",
+        "description": "Chino, pinyin (con un color por tono) y español al mismo tiempo, para aprender mandarín.",
+        "py": True, "es": True,
+    },
+    "pinyin": {
+        "id": "org.local.triplesubs.zh.pinyin",
+        "name": "中文+Pinyin",
+        "description": "Chino y pinyin (con un color por tono), sin español.",
+        "py": True, "es": False,
+    },
+    "espanol": {
+        "id": "org.local.triplesubs.zh.espanol",
+        "name": "中文+Español",
+        "description": "Chino y español, sin pinyin.",
+        "py": False, "es": True,
+    },
+    "hanzi": {
+        "id": "org.local.triplesubs.zh.hanzi",
+        "name": "中文 solo",
+        "description": "Solo los caracteres chinos (simplificados).",
+        "py": False, "es": False,
+    },
+}
+
+DEFAULT_CONFIG = {
+    "colores_tono": True,
+    # idiomas que deja pasar el reemplazo filtrado de OpenSubtitles (/opensubs/manifest.json)
+    "opensubtitles_idiomas": ["spa", "eng"],
+    # playlist de YouTube (publica u oculta) cuyos videos se agregan solos a "YouTube 中文"
+    "youtube_playlist": "",
+    # carpeta de la PC donde dejar videos bajados por tu cuenta ("" = Videos\Chino TV)
+    "carpeta_videos": "",
+    "anki": {
+        "activo": True,
+        "perfil": "User 1",
+        "mazo": "Chino - Stremio",
+        "palabras_por_episodio": 15,
+        "hsk_max": 6,
+    },
+    # clave personal opcional para proteger el acceso remoto (sin Tailscale / Cloudflare Tunnel)
+    "seguridad": {
+        "activa": False,
+        "pedir_en_local": False,
+        "pedir_en_tailscale": False,
+        "clave_hash": "",
+        "clave_salt": "",
+        "secreto_sesion": "",
+        "token_stremio": "",
+    },
+    # preferencia de navegador para el descargador local (la usa descargador/servidor_movil.py)
+    "descargador": {
+        "cookie_mode": "Firefox (sesión del navegador)",
+    },
+}
+
+
+def log(*args):
+    line = " ".join(str(a) for a in (time.strftime("%Y-%m-%d %H:%M:%S"),) + args)
+    try:
+        print(line, flush=True)
+    except UnicodeEncodeError:  # consola de Windows sin UTF-8
+        print(line.encode("ascii", "replace").decode(), flush=True)
+
+
+def read_json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def write_json(path, obj):
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=1)
+    os.replace(path + ".tmp", path)
+
+
+_cfg = {"mtime": -1.0, "val": None}
+
+
+def cfg():
+    """config.json (se crea con los valores por defecto; se relee si cambia)."""
+    path = os.path.join(DATOS, "config.json")
+    if not os.path.exists(path):
+        write_json(path, DEFAULT_CONFIG)
+    mtime = os.path.getmtime(path)
+    if _cfg["val"] is None or mtime != _cfg["mtime"]:
+        val = json.loads(json.dumps(DEFAULT_CONFIG))
+        user = read_json(path)
+        if isinstance(user, dict):
+            for k, v in user.items():
+                if isinstance(v, dict) and isinstance(val.get(k), dict):
+                    val[k].update(v)
+                else:
+                    val[k] = v
+        else:
+            log("config.json no se pudo leer: uso los valores por defecto")
+        if os.environ.get("ANKI_OFF"):
+            val["anki"]["activo"] = False
+        _cfg.update(mtime=mtime, val=val)
+    return _cfg["val"]
+
+
+_klocks = {}
+_klocks_guard = threading.Lock()
+
+
+def klock(key):
+    with _klocks_guard:
+        return _klocks.setdefault(key, threading.Lock())
+
+
+# ---------------------------------------------------------------- traduccion, pinyin
+ARGOS_DIR = os.path.join(os.path.expanduser("~"), ".local", "share", "argos-translate", "packages")
+
+
+class Model:
+    """Un modelo de Argos (ctranslate2 + sentencepiece) usado directamente,
+    sin el paso de separacion de oraciones (cada subtitulo ya es una linea corta)."""
+
+    def __init__(self, src, dst):
+        import ctranslate2
+        import sentencepiece
+
+        for name in os.listdir(ARGOS_DIR):
+            folder = os.path.join(ARGOS_DIR, name)
+            meta = read_json(os.path.join(folder, "metadata.json")) or {}
+            if (meta.get("from_code"), meta.get("to_code")) == (src, dst):
+                break
+        else:
+            raise RuntimeError(f"falta el modelo {src}->{dst}")
+        self.sp = sentencepiece.SentencePieceProcessor(model_file=os.path.join(folder, "sentencepiece.model"))
+        threads = max(1, (os.cpu_count() or 2) - 1)
+        self.tr = ctranslate2.Translator(os.path.join(folder, "model"), device="cpu", inter_threads=1, intra_threads=threads)
+
+    def translate(self, texts):
+        if not texts:
+            return []
+        toks = [self.sp.encode(t, out_type=str) for t in texts]
+        res = self.tr.translate_batch(toks, beam_size=2, max_batch_size=32, replace_unknowns=True)
+        return [self.sp.decode(r.hypotheses[0]).strip() for r in res]
+
+
+_tools = {}
+_tools_lock = threading.Lock()
+
+
+def tools():
+    """Carga perezosa de jieba, el conversor tradicional->simplificado, pinyin y traductores."""
+    with _tools_lock:
+        if not _tools:
+            import jieba
+            import opencc
+            from pypinyin import Style, pinyin
+
+            jieba.setLogLevel(60)
+            jieba.initialize()
+            _tools["jieba"] = jieba
+            _tools["t2s"] = opencc.OpenCC("t2s")
+            _tools["py_mark"] = lambda w: [x[0] for x in pinyin(w, style=Style.TONE)]
+            _tools["py_num"] = lambda w: [x[0] for x in pinyin(w, style=Style.TONE3, neutral_tone_with_five=True)]
+            _tools["zh_en"] = Model("zh", "en")
+            _tools["en_es"] = Model("en", "es")
+        return _tools
+
+
+HAN = re.compile(r"[㐀-鿿]")
+HAN_WORD = re.compile(r"[㐀-鿿]+")
+LATIN2 = re.compile(r"[A-Za-z]{2,}")
+PUNCT = str.maketrans({
+    "，": ",", "。": ".", "！": "!", "？": "?", "：": ":", "；": ";", "、": ",",
+    "“": '"', "”": '"', "‘": "'", "’": "'", "（": "(", "）": ")", "《": '"', "》": '"',
+    "【": "[", "】": "]", "～": "~", "　": " ",
+})
+OPENERS = set("“‘（《【「『([")
+CLOSERS = re.compile(r"[,.!?:;…)\]\"'~”’）》】」』，。！？：；、]+")
+
+# colores por tono (como Pleco): 1 rojo, 2 verde, 3 azul, 4 violeta, neutro gris
+TV_COLORS = {"1": "#FF6B6B", "2": "#7CE07C", "3": "#6CB8FF", "4": "#D59BFF", "5": "#C8C8C8"}
+
+
+def tone_of(num):
+    return num[-1] if num and num[-1] in "12345" else ""
+
+
+def syl_plain(mark, num):
+    return mark
+
+
+def syl_font(mark, num):
+    t = tone_of(num)
+    return f'<font color="{TV_COLORS[t]}">{mark}</font>' if t else mark
+
+
+def syl_span(mark, num):
+    t = tone_of(num)
+    return f'<span class="t{t}">{mark}</span>' if t else mark
+
+
+def pinyin_parts(text):
+    """Separa en palabras (jieba) y devuelve [{'syl': [(marca, numero)]} | {'text', 'glue'}].
+    glue: 'prev' = signo que va pegado a la palabra anterior, 'next' = pegado a la siguiente."""
+    t = tools()
+    parts = []
+    for word in t["jieba"].cut(text):
+        if HAN.search(word):
+            parts.append({"syl": list(zip(t["py_mark"](word), t["py_num"](word)))})
+            continue
+        raw = word.strip()
+        w = raw.translate(PUNCT).strip()
+        if not w:
+            continue
+        if raw and all(ch in OPENERS for ch in raw):
+            glue = "next"
+        elif raw == '"' and sum(1 for p in parts if p.get("text") == '"') % 2 == 0:
+            glue = "next"  # comilla recta de apertura
+        else:
+            glue = "prev" if CLOSERS.fullmatch(raw) else ""
+        parts.append({"text": w, "glue": glue})
+    return parts
+
+
+def _apos(k, mark):
+    # apostrofo antes de una silaba que empieza con a/o/e dentro de una palabra: jī'è, Xī'ān
+    return "'" if k and mark[:1].lower() in "aāáǎàoōóǒòeēéěè" else ""
+
+
+def render_pinyin(parts, fmt_syl):
+    out, pending = [], ""
+    for p in parts:
+        if "syl" in p:
+            out.append(pending + "".join(_apos(k, m) + fmt_syl(m, n) for k, (m, n) in enumerate(p["syl"])))
+            pending = ""
+        elif p["glue"] == "next":
+            pending += p["text"]
+        elif p["glue"] == "prev" and out:
+            out[-1] += p["text"]
+        else:
+            out.append(pending + p["text"])
+            pending = ""
+    if pending:
+        out.append(pending)
+    return " ".join(out)
+
+
+SPLIT_ZH = re.compile(r"(?<=[。！？!?；;…，,])\s*|\s+")
+SPLIT_EN = re.compile(r"(?<=[.!?;…])\s+")
+
+
+def mt_lines(lines, src):
+    """Traduce al espanol frase por frase (el modelo descarta la 2a oracion si recibe varias).
+    src='zh': chino -> ingles -> espanol;  src='en': ingles -> espanol."""
+    t = tools()
+    split = SPLIT_ZH if src == "zh" else SPLIT_EN
+    pieces, owner = [], []
+    for i, line in enumerate(lines):
+        for p in split.split(line or ""):
+            if p and p.strip():
+                pieces.append(p.strip())
+                owner.append(i)
+    try:
+        en = t["zh_en"].translate(pieces) if src == "zh" else pieces
+        es = t["en_es"].translate(en)
+    except Exception as e:  # nunca romper el subtitulo por la traduccion
+        log("traduccion fallo:", repr(e))
+        es = [""] * len(pieces)
+    out = [[] for _ in lines]
+    prev_owner, prev_piece = None, ""
+    for i, s, p in zip(owner, es, pieces):
+        if s:
+            after_comma = i == prev_owner and prev_piece[-1:] in "，,、" and out[i] and out[i][-1][-1:] not in ".!?…"
+            if after_comma and s[:1].isupper():
+                s = s[:1].lower() + s[1:]  # despues de una coma sigue en minuscula
+            out[i].append(s)
+        prev_owner, prev_piece = i, p
+    return [" ".join(x) for x in out]
+
+
+# ---------------------------------------------------------------- SRT
+TIME = re.compile(r"(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})")
+TAGS = re.compile(r"<[^>]+>|\{\\[^}]*\}")
+
+
+def to_ms(h, m, s, f):
+    return ((int(h) * 60 + int(m)) * 60 + int(s)) * 1000 + int(f.ljust(3, "0")[:3])
+
+
+def fmt_time(ms):
+    ms = max(0, int(round(ms)))
+    h, ms = divmod(ms, 3600000)
+    m, ms = divmod(ms, 60000)
+    s, ms = divmod(ms, 1000)
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+
+def parse_srt(raw):
+    raw = raw.replace("\r\n", "\n").replace("\r", "\n").lstrip("﻿")
+    cues = []
+    for block in re.split(r"\n\s*\n", raw):
+        lines = [l for l in block.split("\n") if l.strip()]
+        for i, l in enumerate(lines):
+            m = TIME.search(l)
+            if m:
+                text = [html.unescape(TAGS.sub("", x)).strip() for x in lines[i + 1:]]
+                text = [x for x in text if x]
+                if text:
+                    g = m.groups()
+                    cues.append({"a": to_ms(*g[:4]), "b": to_ms(*g[4:]), "lines": text})
+                break
+    cues.sort(key=lambda c: c["a"])
+    return cues
+
+
+def han_ratio(cues):
+    return sum(1 for c in cues if any(HAN.search(l) for l in c["lines"])) / max(1, len(cues))
+
+
+# ---------------------------------------------------------------- alineacion por tiempo
+# Subtitulos de otra version del video pueden estar corridos o a otra velocidad (23.976 / 24 / 25 fps).
+SCALES = (1.0, 1.001001, 1 / 1.001001, 25 / 23.976, 23.976 / 25, 25 / 24, 24 / 25)
+MIN_SCORE = 0.5  # fraccion de lineas chinas que empiezan junto con una linea del otro idioma
+
+
+def _start_match(zs, ts, tol=500.0):
+    import numpy as np
+
+    idx = np.searchsorted(ts, zs)
+    left = np.abs(zs - ts[np.clip(idx - 1, 0, len(ts) - 1)])
+    right = np.abs(ts[np.clip(idx, 0, len(ts) - 1)] - zs)
+    return float(np.mean(np.minimum(left, right) <= tol))
+
+
+def align(zh, tgt):
+    """Busca escala y desfase tal que  t_chino = escala * t_otro + desfase.  Devuelve (puntaje, escala, desfase)."""
+    import numpy as np
+
+    zs = np.array([c["a"] for c in zh], float)
+    ts = np.array([c["a"] for c in tgt], float)
+    best = (0.0, 1.0, 0.0)
+    if not len(zs) or not len(ts):
+        return best
+    for sc in SCALES:
+        st = ts * sc
+        d = (zs[:, None] - st[None, :]).ravel()
+        d = d[np.abs(d) < 120000]
+        if not d.size:
+            continue
+        hist, edges = np.histogram(d, bins=np.arange(-120000, 120001, 250))
+        b0 = edges[int(hist.argmax())] + 125
+        score, off = max((_start_match(zs, st + o), -abs(o - b0), o) for o in np.arange(b0 - 400, b0 + 401, 25))[0::2]
+        # ajuste fino: mediana de la diferencia entre comienzos que coinciden
+        sto = st + off
+        idx = np.clip(np.searchsorted(sto, zs), 1, len(sto) - 1)
+        near = np.where(np.abs(zs - sto[idx - 1]) < np.abs(zs - sto[idx]), sto[idx - 1], sto[idx])
+        diff = zs - near
+        diff = diff[np.abs(diff) <= 500]
+        if diff.size:
+            off += float(np.median(diff))
+            score = _start_match(zs, st + off)
+        if score > best[0]:
+            best = (score, sc, float(off))
+    return best
+
+
+def assign(zh, tgt, sc, off):
+    """Para cada linea china, el texto de las lineas del otro idioma que se superponen con ella
+    (al menos la mitad de la mas corta de las dos)."""
+    import numpy as np
+
+    za = np.array([c["a"] for c in zh], float)
+    zb = np.array([c["b"] for c in zh], float)
+    ta = np.array([c["a"] for c in tgt], float) * sc + off
+    tb = np.array([c["b"] for c in tgt], float) * sc + off
+    texts = [" ".join(c["lines"]) for c in tgt]
+    out = []
+    for i in range(len(zh)):
+        ov = np.minimum(zb[i], tb) - np.maximum(za[i], ta)
+        shortest = np.minimum(zb[i] - za[i], tb - ta).clip(min=1)
+        js = np.nonzero(ov >= 0.5 * shortest)[0]
+        out.append(" ".join(texts[j] for j in js))
+    return out
+
+
+# ---------------------------------------------------------------- OpenSubtitles
+_os_cache = {}
+
+
+def os_list(kind, vid):
+    """Todos los subtitulos de OpenSubtitles para el video (en memoria 1 h, para que el orden no cambie)."""
+    key = (kind, vid)
+    with klock(("os",) + key):
+        hit = _os_cache.get(key)
+        if hit and time.time() - hit[0] < 3600:
+            return hit[1]
+        url = f"{OS_ADDON}/subtitles/{kind}/{urllib.parse.quote(vid)}.json"
+        subs = requests.get(url, timeout=20).json().get("subtitles", [])
+        _os_cache[key] = (time.time(), subs)
+        return subs
+
+
+def is_forced(s):
+    return "forced" in f"{s.get('subtitleFileName', '')} {s.get('releaseGroup', '')}".lower()
+
+
+def zh_entries(kind, vid):
+    return [s for s in os_list(kind, vid) if str(s.get("lang", "")).lower() in ZH_CODES and not is_forced(s)]
+
+
+def candidates(kind, vid, codes, ref):
+    """Subtitulos de otro idioma, primero los de la misma version del video que el chino."""
+    subs = [s for s in os_list(kind, vid) if str(s.get("lang", "")).lower() in codes and not is_forced(s)]
+
+    def rank(s):
+        name = f"{s.get('subtitleFileName', '')}".lower()
+        return (
+            not (s.get("movieReleaseName") and s.get("movieReleaseName") == ref.get("movieReleaseName")),
+            not (s.get("fpsMilli") and s.get("fpsMilli") == ref.get("fpsMilli")),
+            "lat" not in name,  # preferir espanol latinoamericano
+        )
+
+    return sorted(subs, key=rank)
+
+
+def download(url):
+    r = requests.get(url, timeout=30)
+    r.raise_for_status()
+    return r.content.decode("utf-8", "replace")
+
+
+# ---------------------------------------------------------------- procesamiento
+PINYIN_MARKS = re.compile(r"[āēīōūǖǎěǐǒǔǚàèìòùǜ]")  # el espanol nunca usa estas tildes
+
+
+def stage1(raw):
+    return stage1_cues(parse_srt(raw))
+
+
+def stage1_cues(parsed):
+    """Chino simplificado + pinyin (rapido)."""
+    t = tools()
+    cues = []
+    for c in parsed:
+        # las lineas de pinyin que traen algunos subtitulos se descartan (el pinyin lo generamos nosotros)
+        lines = [l for l in c["lines"] if HAN.search(l) or not PINYIN_MARKS.search(l)] or c["lines"]
+        zh_l = [l for l in lines if HAN.search(l) or not LATIN2.search(l)]
+        en_l = [l for l in lines if not HAN.search(l) and LATIN2.search(l)]
+        if any(HAN.search(l) for l in zh_l):
+            zh = t["t2s"].convert(" ".join(zh_l))
+            parts = pinyin_parts(zh)
+            py, pyc, en = render_pinyin(parts, syl_plain), render_pinyin(parts, syl_font), " ".join(en_l)
+        else:  # linea sin chino (creditos, musica...)
+            zh, py, pyc, en = " ".join(c["lines"]), "", "", ""
+        cues.append({"a": c["a"], "b": c["b"], "zh": zh, "py": py, "pyc": pyc, "en": en, "es": "", "es_src": ""})
+    return {"v": DATA_VERSION, "cues": cues}
+
+
+def _first_aligned(cues, sources, label):
+    """sources: [(nombre, funcion que devuelve las lineas ya parseadas)].  Devuelve (textos por linea china, info)
+    del primero que alinea con el chino."""
+    for name, load in sources:
+        try:
+            tgt = load()
+        except Exception as e:
+            log(f"  no pude bajar {label} {name}: {e!r}")
+            continue
+        if len(tgt) < 3 or han_ratio(tgt) > 0.2:
+            continue
+        score, sc, off = align(cues, tgt)
+        log(f"  {label} {name}: coincide {score:.0%} (escala {sc:.4f}, desfase {off / 1000:+.2f}s)")
+        if score >= MIN_SCORE:
+            info = {"archivo": name, "coincidencia": round(score, 3), "escala": sc, "desfase_ms": round(off)}
+            return assign(cues, tgt, sc, off), info
+    return None, None
+
+
+def _os_sources(kind, vid, codes, ref, tries):
+    return [(c.get("subtitleFileName") or c.get("id"), lambda c=c: parse_srt(download(c["url"])))
+            for c in candidates(kind, vid, codes, ref)[:tries]]
+
+
+def stage2(d, kind, vid, ref):
+    """Agrega el espanol a cada linea (subtitulos de OpenSubtitles)."""
+    fill_spanish(d, _os_sources(kind, vid, ES_CODES, ref, 3), lambda: _os_sources(kind, vid, EN_CODES, ref, 2))
+
+
+def fill_spanish(d, es_sources, en_sources):
+    """es_sources: subtitulos en espanol hechos por personas; en_sources: funcion que devuelve los de ingles
+    (se piden solo si hacen falta)."""
+    cues = d["cues"]
+    n = len(cues)
+    es, src = [""] * n, [""] * n
+    info = {}
+    # 1) espanol hecho por personas
+    texts, inf = _first_aligned(cues, es_sources, "español")
+    if texts:
+        info["espanol_humano"] = inf
+        for i, txt in enumerate(texts):
+            if txt:
+                es[i], src[i] = txt, "es"
+    # 2) lineas en ingles dentro del propio subtitulo chino (subtitulos bilingues)
+    todo = [i for i in range(n) if not es[i] and cues[i]["en"]]
+    for i, txt in zip(todo, mt_lines([cues[i]["en"] for i in todo], "en")):
+        if txt:
+            es[i], src[i] = txt, "en"
+    # 3) ingles hecho por personas, traducido al espanol
+    todo = [i for i in range(n) if not es[i] and cues[i]["py"]]
+    if todo:
+        texts, inf = _first_aligned(cues, en_sources(), "inglés")
+        if texts:
+            info["ingles_humano"] = inf
+            sel = [i for i in todo if texts[i]]
+            for i, txt in zip(sel, mt_lines([texts[i] for i in sel], "en")):
+                if txt:
+                    es[i], src[i] = txt, "en"
+    # 4) traduccion automatica desde el chino
+    todo = [i for i in range(n) if not es[i] and cues[i]["py"]]
+    for i, txt in zip(todo, mt_lines([cues[i]["zh"] for i in todo], "zh")):
+        es[i], src[i] = txt, "zh"
+    for c, e, s in zip(cues, es, src):
+        c["es"], c["es_src"] = e, s
+    info["lineas"] = {"espanol_humano": src.count("es"), "desde_ingles": src.count("en"), "desde_chino": src.count("zh")}
+    d["es_info"] = info
+    d["es_done"] = True
+
+
+def data_path(src):
+    return os.path.join(CACHE, hashlib.sha1(src.encode()).hexdigest() + ".json")
+
+
+def get_data(kind, vid, i, need_es):
+    """Subtitulo chino numero i del video, procesado (y guardado en cache)."""
+    if vid.startswith(YT_PREFIX):
+        return yt_get_data(vid[len(YT_PREFIX):])
+    entries = zh_entries(kind, vid)
+    if i >= len(entries):
+        return None
+    ref = entries[i]
+    src = ref["url"]
+    path = data_path(src)
+    with klock(src):
+        d = read_json(path)
+        if not d or d.get("v") != DATA_VERSION:
+            t0 = time.time()
+            d = stage1(download(src))
+            d.update(src=src, archivo=ref.get("subtitleFileName"))
+            write_json(path, d)
+            log(f"chino+pinyin listo: {vid} #{i} ({len(d['cues'])} lineas, {time.time() - t0:.0f}s)")
+        if need_es and not d.get("es_done"):
+            t0 = time.time()
+            stage2(d, kind, vid, ref)
+            write_json(path, d)
+            log(f"español listo: {vid} #{i} {d['es_info']['lineas']} ({time.time() - t0:.0f}s)")
+    return d
+
+
+def render(d, mode):
+    colors = cfg().get("colores_tono", True)
+    blocks = []
+    for n, c in enumerate(d["cues"], 1):
+        lines = [c["zh"]]
+        if mode["py"] and c["py"]:
+            lines.append(c["pyc"] if colors else f"<i>{c['py']}</i>")
+        if mode["es"] and c.get("es"):
+            lines.append(c["es"])
+        blocks.append(f"{n}\n{fmt_time(c['a'])} --> {fmt_time(c['b'])}\n" + "\n".join(lines) + "\n")
+    return "\n".join(blocks)
+
+
+_prewarmed = {}
+
+
+TRAD_HINT = re.compile(r"cht|big5|繁|zh[-_]?tw|zh[-_]?hk|traditional", re.I)
+
+
+def best_index(kind, vid):
+    """Cual de los subtitulos chinos ofrecer (uno solo por modo, si no la tele muestra opciones repetidas
+    con el mismo nombre): el primero de OpenSubtitles, prefiriendo los que ya vienen en simplificado."""
+    if vid.startswith(YT_PREFIX):
+        return 0 if vid[len(YT_PREFIX):] in yt_db() else None
+    entries = zh_entries(kind, vid)
+    if not entries:
+        return None
+
+    def rank(k):
+        s = entries[k]
+        trad = str(s.get("lang", "")).lower() == "zht" or bool(TRAD_HINT.search(s.get("subtitleFileName") or ""))
+        return (trad, k)
+
+    return min(range(len(entries)), key=rank)
+
+
+def prewarm(kind, vid):
+    """Prepara el subtitulo apenas se abre el video, y despues el del episodio siguiente."""
+    if time.time() - _prewarmed.get((kind, vid), 0) < 600:
+        return
+    _prewarmed[(kind, vid)] = time.time()
+
+    def run():
+        try:
+            get_data(kind, vid, best_index(kind, vid), True)
+            m = re.fullmatch(r"(tt\d+):(\d+):(\d+)", vid)
+            if kind == "series" and m:
+                nxt = f"{m[1]}:{m[2]}:{int(m[3]) + 1}"
+                i = best_index(kind, nxt)
+                if i is not None:
+                    get_data(kind, nxt, i, True)
+        except Exception as e:
+            log("preparacion fallo:", repr(e))
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+# ---------------------------------------------------------------- Anki
+ANKI_PY = os.path.join(os.environ.get("LOCALAPPDATA", ""), "AnkiProgramFiles", ".venv", "Scripts", "python.exe")
+PENDING = os.path.join(ANKI_DIR, "pendientes.json")
+DONE = os.path.join(ANKI_DIR, "hechos.json")
+_anki_lock = threading.Lock()
+_anki_wake = threading.Event()
+_hsk = {}
+
+
+def anki_collection(conf):
+    return os.environ.get("ANKI_COL") or os.path.join(os.environ.get("APPDATA", ""), "Anki2", conf["perfil"], "collection.anki2")
+
+
+def hsk_table():
+    """Palabra -> {nivel, q (frecuencia, menor = mas comun), formas} de la lista HSK (data/hsk_complete.min.json)."""
+    if not _hsk:
+        for e in read_json(os.path.join(DATA, "hsk_complete.min.json")) or []:
+            levels = e.get("l", [])
+            for prefix in ("t", "n", "o"):  # t: HSK 2025 (como el mazo de Anki), n: HSK 3.0, o: HSK 2.0
+                nums = [int(x[1:]) for x in levels if x[:1] == prefix and x[1:].isdigit()]
+                if nums:
+                    break
+            if nums:
+                _hsk[e["s"]] = {"nivel": min(nums), "q": e.get("q", 10 ** 6), "f": e.get("f", [])}
+    return _hsk
+
+
+def _norm_num(s):
+    return re.sub(r"\s+", "", s.lower().replace("u:", "v").replace("ü", "v"))
+
+
+# acepciones cortas que la traduccion automatica suele errar
+GLOSS_FIX = {
+    "i": "yo", "me": "me, mí", "my": "mi", "mine": "mío", "you": "tú, usted", "you (plural)": "ustedes, vosotros",
+    "your": "tu, su", "he": "él", "him": "él", "his": "su (de él)", "she": "ella", "her": "ella, su (de ella)",
+    "it": "eso, ello", "we": "nosotros", "us": "nosotros", "our": "nuestro", "they": "ellos", "them": "ellos",
+    "their": "su (de ellos)", "this": "esto, este", "that": "eso, ese", "these": "estos", "those": "esos",
+    "o'clock": "en punto (hora)", "dot": "punto", "a little": "un poco", "of": "de", "and": "y", "or": "o",
+    "but": "pero", "not": "no", "no": "no", "yes": "sí", "very": "muy", "also": "también", "too": "también; demasiado",
+}
+CLITIC = re.compile(r"^(\w+?(?:ar|er|ir|ír))(?:me|te|se|lo|la|le|nos|os|los|las|les)$")
+
+
+def translate_glosses(glosses):
+    """Acepciones en ingles (lista por palabra) -> espanol.  Los verbos ("to love") se traducen dentro de
+    una frase ("I want to love." -> "Quiero amar."); el resto, todas las acepciones de la palabra juntas."""
+    t = tools()
+    res = [[GLOSS_FIX.get(g.lower()) for g in gs] for gs in glosses]
+    verbs = [(wi, gi, g[3:]) for wi, gs in enumerate(glosses) for gi, g in enumerate(gs)
+             if res[wi][gi] is None and g.lower().startswith("to ")]
+    rest = []
+    for wi, gs in enumerate(glosses):
+        idx = [gi for gi, g in enumerate(gs) if res[wi][gi] is None and not g.lower().startswith("to ")]
+        if idx:
+            rest.append((wi, idx, "; ".join(gs[gi] for gi in idx)))
+    try:
+        vt = t["en_es"].translate([f"I want to {v}." for _, _, v in verbs])
+        rt = t["en_es"].translate([s for _, _, s in rest])
+    except Exception as e:
+        log("traduccion de significados fallo:", repr(e))
+        vt, rt = [""] * len(verbs), [""] * len(rest)
+    for (wi, gi, _v), r in zip(verbs, vt):
+        m = re.match(r"^\s*Quiero\s+(.+?)[.!]?\s*$", r)
+        if m:
+            ws = m.group(1).split()
+            ws[0] = CLITIC.sub(r"\1", ws[0])
+            res[wi][gi] = " ".join(ws)
+    for (wi, idx, _s), r in zip(rest, rt):
+        parts = [p.strip() for p in r.split(";")]
+        if len(parts) == len(idx):
+            for gi, p in zip(idx, parts):
+                res[wi][gi] = p
+        else:
+            res[wi][idx[0]] = r.strip()
+    out = []
+    for gs, rs in zip(glosses, res):
+        clean = []
+        for g, r in zip(gs, rs):
+            r = re.sub(r"^para\s+", "", (r or "").strip().rstrip(".")) if g.lower().startswith("to ") else (r or "").strip().rstrip(".")
+            if r and r.lower() != g.lower() and r.lower() not in (c.lower() for c in clean):
+                clean.append(r)
+        out.append(clean)
+    return out
+
+
+def video_title(kind, vid):
+    imdb, _, rest = vid.partition(":")
+    name = imdb
+    try:
+        meta = requests.get(f"{CINEMETA}/meta/{kind}/{imdb}.json", timeout=15).json().get("meta") or {}
+        name = meta.get("name") or imdb
+    except Exception:
+        pass
+    ep = ""
+    m = re.fullmatch(r"(\d+):(\d+)", rest)
+    if m:
+        ep = f"T{int(m[1])}E{int(m[2])}"
+    return name, ep
+
+
+def anki_enqueue(kind, vid, i):
+    if not cfg()["anki"]["activo"]:
+        return
+    with _anki_lock:
+        pend = read_json(PENDING) or {}
+        done = read_json(DONE) or {}
+        if vid in pend or vid in done:
+            return
+        pend[vid] = {"kind": kind, "i": i, "visto": time.strftime("%Y-%m-%d %H:%M")}
+        write_json(PENDING, pend)
+    log(f"Anki: anoto {vid} para agregar sus palabras")
+    _anki_wake.set()
+
+
+def build_job(kind, vid, i, conf):
+    """Palabras candidatas del episodio, ordenadas por utilidad (nivel HSK, frecuencia)."""
+    d = get_data(kind, vid, i, True)
+    if not d:
+        return None
+    t = tools()
+    hsk = hsk_table()
+    counts, where = {}, {}
+    for ci, c in enumerate(d["cues"]):
+        if not c["py"]:
+            continue
+        for w in t["jieba"].cut(c["zh"]):
+            if HAN_WORD.fullmatch(w):
+                counts[w] = counts.get(w, 0) + 1
+                where.setdefault(w, []).append(ci)
+    ranked = sorted(
+        (hsk[w]["nivel"], hsk[w]["q"], -n, w)
+        for w, n in counts.items()
+        if w in hsk and hsk[w]["nivel"] <= conf["hsk_max"]
+    )[: conf["palabras_por_episodio"] * 6]  # anki_helper descarta las que ya sabes
+    if vid.startswith(YT_PREFIX):  # videos de YouTube: un mazo por canal
+        e = yt_db().get(vid[len(YT_PREFIX):], {})
+        name, ep = e.get("titulo") or vid, ""
+        deck = "YouTube::" + (e.get("canal") or "YouTube").replace("::", ":")
+    else:
+        name, ep = video_title(kind, vid)
+        deck = name.replace("::", ":")
+    words, glosses = [], []
+    for level, _q, _n, w in ranked:
+        e = hsk[w]
+        ours = _norm_num("".join(t["py_num"](w)))
+        form = next((f for f in e["f"] if _norm_num(f.get("i", {}).get("n", "")) == ours), (e["f"] or [{}])[0])
+        meanings = []  # cada elemento de la lista puede traer varias acepciones separadas por ";"
+        for m in form.get("m", []):
+            for g in m.split(";"):
+                g = g.strip()
+                if g and "variant of" not in g and not g.startswith("CL:") and g not in meanings:
+                    meanings.append(g)
+        meanings = meanings[:4]
+        # la frase de ejemplo: preferir espanol humano y frases ni muy cortas ni muy largas (~12 caracteres)
+        def ex_rank(k):
+            c = d["cues"][k]
+            n = sum(1 for ch in c["zh"] if HAN.match(ch))  # cantidad de caracteres chinos
+            return (c["es_src"] != "es", not 5 <= n <= 25, abs(n - 12), k)
+
+        ci = min(where[w], key=ex_rank)
+        c = d["cues"][ci]
+        ctx = html.escape(c["zh"]).replace(w, f"<b>{w}</b>", 1)
+        es_ctx = html.escape(c["es"])
+        if c["es_src"] != "es":
+            es_ctx += ' <span class="mt">(traducción automática)</span>'
+        mm, ss = divmod(c["a"] // 1000, 60)
+        hh, mm = divmod(mm, 60)
+        stamp = f"{hh}:{mm:02d}:{ss:02d}" if hh else f"{mm}:{ss:02d}"
+        words.append({
+            "Hanzi": w,
+            "Pinyin": render_pinyin(pinyin_parts(w), syl_span),
+            "en": "; ".join(meanings),
+            "nivel": level,
+            "Contexto": ctx,
+            "ContextoPinyin": render_pinyin(pinyin_parts(c["zh"]), syl_span),
+            "ContextoEs": es_ctx,
+            "Fuente": html.escape(" · ".join(x for x in (name, ep, stamp) if x)),
+        })
+        glosses.append(meanings)
+    # significados al espanol; el ingles original queda debajo, mas chico
+    for wd, es_list in zip(words, translate_glosses(glosses)):
+        en = html.escape(wd.pop("en"))
+        wd["Significado"] = html.escape("; ".join(es_list)) + (f'<div class="en">{en}</div>' if en else "")
+    slug = re.sub(r"[^0-9a-z]+", "_", deck.lower()).strip("_") or "video"
+    return {
+        "coleccion": anki_collection(conf),
+        "respaldo": os.path.join(ANKI_DIR, "coleccion-antes-de-stremio.anki2"),
+        "mazo": f"{conf['mazo']}::{deck}",
+        "max": conf["palabras_por_episodio"],
+        "etiquetas": ["stremio", f"stremio::{slug}"],
+        "titulo": " ".join(x for x in (name, ep) if x),
+        "palabras": words,
+    }
+
+
+def anki_open():
+    """True si Anki esta abierto (en ese caso no se toca la coleccion)."""
+    ps = ("Get-Process | Where-Object { $_.Path -like '*AnkiProgramFiles*' -or $_.Path -like '*\\Programs\\Anki\\*' }"
+          " | Measure-Object | Select-Object -ExpandProperty Count")
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True,
+                             timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip()
+        return out not in ("", "0")
+    except Exception:
+        return True  # ante la duda, no tocar
+
+
+def run_helper(job):
+    path = os.path.join(ANKI_DIR, "trabajo.json")
+    write_json(path, job)
+    p = subprocess.run([ANKI_PY, os.path.join(HERE, "anki_helper.py"), path], capture_output=True,
+                       timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    out = p.stdout.decode("utf-8", "replace").strip().splitlines()
+    try:
+        return json.loads(out[-1])
+    except (IndexError, ValueError):
+        err = p.stderr.decode("utf-8", "replace").strip().splitlines()
+        return {"error": (err or ["sin salida"])[-1]}
+
+
+def anki_run():
+    conf = cfg()["anki"]
+    if not conf["activo"]:
+        return
+    if not os.path.exists(ANKI_PY):
+        log("Anki: no encuentro el Python de Anki en", ANKI_PY)
+        return
+    with _anki_lock:
+        pend = read_json(PENDING) or {}
+    if not pend:
+        return
+    if anki_open():
+        log(f"Anki: está abierto; agrego las palabras de {len(pend)} video(s) cuando lo cierres")
+        return
+    for vid, it in list(pend.items()):
+        job = build_job(it["kind"], vid, it["i"], conf)
+        res = run_helper(job) if job else {"agregadas": []}
+        if res.get("error") == "bloqueada":
+            log("Anki: la colección está en uso; reintento más tarde")
+            return
+        if "error" in res:
+            it["fallos"] = it.get("fallos", 0) + 1
+            log(f"Anki: error con {vid} (intento {it['fallos']}): {res['error']}")
+            if it["fallos"] < 3:
+                with _anki_lock:
+                    p = read_json(PENDING) or {}
+                    if vid in p:
+                        p[vid]["fallos"] = it["fallos"]
+                        write_json(PENDING, p)
+                continue
+        with _anki_lock:
+            p = read_json(PENDING) or {}
+            dn = read_json(DONE) or {}
+            p.pop(vid, None)
+            dn[vid] = {"visto": it.get("visto"), "titulo": (job or {}).get("titulo"), "agregadas": res.get("agregadas", []),
+                       "error": res.get("error"), "fecha": time.strftime("%Y-%m-%d %H:%M")}
+            write_json(PENDING, p)
+            write_json(DONE, dn)
+        log(f"Anki: {len(res.get('agregadas', []))} palabras nuevas de {(job or {}).get('titulo', vid)}: {' '.join(res.get('agregadas', []))}")
+
+
+def anki_worker():
+    while True:
+        _anki_wake.wait(600)  # al anotar un episodio, o cada 10 min (por si Anki estaba abierto)
+        _anki_wake.clear()
+        try:
+            anki_run()
+        except Exception as e:
+            log("Anki fallo:", repr(e))
+
+
+# ---------------------------------------------------------------- OpenSubtitles filtrado
+OPENSUBS = {
+    "id": "org.local.opensubs.filtrado",
+    "name": "Subtítulos ES+EN (OpenSubtitles)",
+    "description": "Los subtítulos de OpenSubtitles, pero solo en español e inglés. Reemplaza al addon "
+                   "OpenSubtitles v3 para no ver los demás idiomas (por ejemplo, el chino tradicional).",
+}
+
+
+def opensubs_langs():
+    out = set()
+    for code in cfg().get("opensubtitles_idiomas", ["spa", "eng"]):
+        code = str(code).lower()
+        if code in ES_CODES:
+            out |= ES_CODES  # todas las variantes de espanol
+        elif code in EN_CODES:
+            out |= EN_CODES
+        elif code == "zho":
+            out |= ZH_CODES - {"zht"}  # chino, sin el tradicional
+        else:
+            out.add(code)
+    return out
+
+
+def opensubs_list(rest):
+    """La respuesta de OpenSubtitles para esta ruta (con el hash del video, si Stremio lo manda), filtrada por idioma."""
+    try:
+        subs = requests.get(OS_ADDON + rest, timeout=20).json().get("subtitles", [])
+    except Exception as e:
+        log("OpenSubtitles filtrado fallo:", repr(e))
+        subs = []
+    langs = opensubs_langs()
+    return [s for s in subs if str(s.get("lang", "")).lower() in langs]
+
+
+# ---------------------------------------------------------------- YouTube
+# Los videos aparecen en Stremio con ids "ttyt:<id>". Empiezan con "tt" a proposito: asi los cuatro addons de
+# subtitulos ya instalados (que atienden ids "tt...") tambien les dan subtitulos, sin tener que reinstalarlos.
+YT_PREFIX = "ttyt:"
+YT_DIR = os.path.join(DATOS, "youtube")
+YT_VIDEOS = os.path.join(YT_DIR, "videos")
+YT_DB = os.path.join(YT_DIR, "videos.json")
+os.makedirs(YT_VIDEOS, exist_ok=True)
+YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+YT_URL_ID = re.compile(r"(?:v=|youtu\.be/|/shorts/|/live/|/embed/)([A-Za-z0-9_-]{11})")
+YT_ZH_KEYS = ("zh-Hans", "zh-CN", "zh", "zh-SG", "zh-Hant", "zh-TW", "zh-HK")
+YT_MAX_GB = 40  # si los videos bajados ocupan mas, se borran los mas viejos
+YT_FORMAT = "bv*[vcodec^=avc1][height<=1080]+ba[ext=m4a]/b[ext=mp4][height<=1080]/bv*[height<=1080]+ba/b"
+YT_STATES = {"en cola": "En cola", "descargando": "Bajando el video", "subtitulos": "Preparando subtítulos",
+             "listo": "Listo", "error": "Error"}
+YOUTUBE_ADDON = {
+    "id": "org.local.youtube.chino",
+    "name": "YouTube 中文",
+    "description": "Videos de YouTube en chino para practicar. Se agregan desde el celular (o con una playlist) "
+                   "y se ven con los subtítulos 中文+Pinyin+Español.",
+}
+_yt_lock = threading.Lock()
+_yt_wake = threading.Event()
+_whisper_lock = threading.Lock()
+# frases que Whisper suele inventar en silencios o con musica (vienen de los subtitulos con que fue entrenado)
+WHISPER_JUNK = re.compile(r"明镜|点点栏目|点赞|订阅|打赏|字幕(由|提供|制作|志愿|组)|志愿者|感谢观看|謝謝觀看|请不吝")
+
+
+def yt_db():
+    return read_json(YT_DB) or {}
+
+
+def yt_update(vid, **fields):
+    with _yt_lock:
+        db = yt_db()
+        if vid in db:
+            db[vid].update(fields)
+            write_json(YT_DB, db)
+
+
+def yt_parse_ids(text):
+    ids = []
+    for m in YT_URL_ID.finditer(text or ""):
+        if m.group(1) not in ids:
+            ids.append(m.group(1))
+    if not ids:
+        ids = [w for w in (text or "").split() if YT_ID.match(w)]
+    return ids
+
+
+def yt_add(vid, origen="web"):
+    """Agrega un video a la lista. Los que borraste no vuelven por la playlist (si los pegas a mano, si)."""
+    with _yt_lock:
+        db = yt_db()
+        old = db.get(vid)
+        if old and old.get("estado") == "error" and origen != "playlist":  # pegarlo de nuevo = reintentar
+            old.update(estado="en cola", error=None)
+            write_json(YT_DB, db)
+            _yt_wake.set()
+            return True
+        if old and (not old.get("borrado") or origen == "playlist"):
+            return False
+        db[vid] = {"id": vid, "titulo": vid, "agregado": time.strftime("%Y-%m-%d %H:%M"), "origen": origen,
+                   "estado": "en cola"}
+        write_json(YT_DB, db)
+    log(f"YouTube: agrego {vid} ({origen})")
+    _yt_wake.set()
+    return True
+
+
+def yt_delete(vid):
+    # solo se borran archivos propios del addon: los videos de tu carpeta nunca se tocan
+    own = ([os.path.join(YT_VIDEOS, f"{vid}.{ext}") for ext in ("mp4", "mkv", "webm")]
+           + [yt_data_path(vid), os.path.join(YT_THUMBS, f"{vid}.jpg")])
+    with _yt_lock:
+        db = yt_db()
+        if vid in db:
+            # se recuerda el archivo para que la carpeta no lo vuelva a agregar
+            db[vid] = {"id": vid, "titulo": db[vid].get("titulo"), "borrado": True, "archivo": db[vid].get("archivo")}
+            write_json(YT_DB, db)
+    for p in own:
+        if p and os.path.exists(p):
+            try:
+                os.remove(p)
+            except OSError as e:
+                log("YouTube: no pude borrar", p, repr(e))
+
+
+def ydl(extra=None):
+    import yt_dlp
+
+    opts = {"quiet": True, "no_warnings": True, "noprogress": True, "js_runtimes": {"node": {}}}
+    ff = shutil.which("ffmpeg")
+    if ff:
+        opts["ffmpeg_location"] = os.path.dirname(ff)
+    opts.update(extra or {})
+    return yt_dlp.YoutubeDL(opts)
+
+
+def yt_video_path(vid):
+    for ext in ("mp4", "mkv", "webm"):
+        p = os.path.join(YT_VIDEOS, f"{vid}.{ext}")
+        if os.path.exists(p):
+            return p
+    p = (yt_db().get(vid) or {}).get("archivo")  # video de tu carpeta
+    return p if p and os.path.exists(p) else None
+
+
+# ---------------------------------------------------------------- videos de tu carpeta
+# Los videos que haya en la carpeta (por defecto Videos\Chino TV) o en sus subcarpetas aparecen en "YouTube 中文"
+# con los tres subtitulos. Es el punto de encuentro con el descargador (acuerdo en docs/PROYECTO.md):
+#   Chino TV\<titulo>\<titulo>.mp4  +  <titulo>.zh-Hans.srt / .es.srt / .en.srt   (los .srt son opcionales)
+# Si hay .srt en chino se usa; si no, se transcribe el audio. Si los .srt llegan o cambian despues, se rehace.
+# Si el nombre coincide con un video de YouTube de la lista que no se pudo bajar, se usa ese archivo.
+LOCAL_TYPES = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".mkv": "video/x-matroska",
+               ".webm": "video/webm"}
+YT_THUMBS = os.path.join(YT_DIR, "miniaturas")
+os.makedirs(YT_THUMBS, exist_ok=True)
+_seen_files = {}
+# descargas a medio hacer de yt-dlp: titulo.f137.mp4 (solo imagen), titulo.temp.mp4 (uniendo audio y video)
+PARTIAL = re.compile(r"\.(?:f\d{2,4}(?:-\w+)?|temp|part)\.\w{3,4}$")
+SUB_LANGS = {"zh": "zh", "zho": "zh", "chi": "zh", "cmn": "zh", "es": "es", "spa": "es", "en": "en", "eng": "en"}
+
+
+def local_folder():
+    return cfg().get("carpeta_videos") or os.path.join(os.path.expanduser("~"), "Videos", "Chino TV")
+
+
+def _norm_title(s):
+    return re.sub(r"[^0-9a-z\u3400-\u9fff]+", "", (s or "").lower())
+
+
+def local_match(stem, db):
+    """Video de YouTube de la lista al que corresponde el archivo (por id en el nombre o por titulo parecido)."""
+    import difflib
+
+    for tok in re.findall(r"[A-Za-z0-9_-]{11}", stem):
+        if tok in db and not db[tok].get("borrado"):
+            return tok
+    n = _norm_title(stem)
+    best, score = None, 0.0
+    for v, e in db.items():
+        t = _norm_title(e.get("titulo"))
+        if e.get("borrado") or e.get("local") or not t or not n:
+            continue
+        r = 0.95 if (n in t or t in n) and min(len(n), len(t)) >= 6 else difflib.SequenceMatcher(None, n, t).ratio()
+        if r > score:
+            best, score = v, r
+    return best if score >= 0.8 else None
+
+
+def local_id(path):
+    import base64
+
+    digest = hashlib.sha1(os.path.normcase(os.path.abspath(path)).encode("utf-8")).digest()
+    return base64.urlsafe_b64encode(digest).decode()[:11]
+
+
+def local_add(path):
+    stem = os.path.splitext(os.path.basename(path))[0]
+    with _yt_lock:
+        db = yt_db()
+        vid = local_match(stem, db)
+        if vid and db[vid].get("estado") == "listo" and not db[vid].get("local"):
+            log(f"Carpeta: {stem} ya estaba bajado como {vid}, lo ignoro")
+            db.setdefault(local_id(path), {"id": local_id(path), "titulo": stem, "borrado": True, "archivo": path})
+        elif vid:
+            db[vid].update(local=True, archivo=path, estado="en cola", error=None)
+            log(f"Carpeta: {stem} es el video de YouTube {vid}")
+        else:
+            vid = local_id(path)
+            db[vid] = {"id": vid, "titulo": stem, "canal": "Video de tu carpeta", "agregado": time.strftime("%Y-%m-%d %H:%M"),
+                       "origen": "carpeta", "estado": "en cola", "local": True, "archivo": path}
+            log(f"Carpeta: agrego {stem} ({vid})")
+        write_json(YT_DB, db)
+    _yt_wake.set()
+
+
+def folder_videos(folder):
+    """Videos de la carpeta y de sus subcarpetas (dos niveles). No mira las que empiezan con "_" o "." (ahi se
+    puede bajar tranquilo y mover la carpeta terminada) ni las descargas a medio hacer."""
+    out = []
+    for root, dirs, files in os.walk(folder):
+        level = 0 if root == folder else os.path.relpath(root, folder).count(os.sep) + 1
+        dirs[:] = [] if level >= 2 else sorted(d for d in dirs if d[0] not in "_.")
+        out += [os.path.join(root, f) for f in sorted(files)
+                if os.path.splitext(f)[1].lower() in LOCAL_TYPES and not PARTIAL.search(f)]
+    return out
+
+
+def sidecar_subs(path):
+    """Los .srt que estan al lado del video, por idioma y en orden de preferencia:
+    {"zh": [(etiqueta, archivo)], "es": [...], "en": [...]}   (titulo.zh-Hans.srt, titulo.es.srt...)"""
+    folder, stem = os.path.dirname(path), os.path.splitext(os.path.basename(path))[0]
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return {}
+    out = {"zh": [], "es": [], "en": []}
+    for name in names:
+        if name.lower().startswith(stem.lower() + ".") and name.lower().endswith(".srt"):
+            tag = name[len(stem) + 1:-4]
+            lang = SUB_LANGS.get(tag.split("-")[0].lower())
+            if lang:
+                out[lang].append((tag, os.path.join(folder, name)))
+    rank = {k.lower(): i for i, k in enumerate(YT_ZH_KEYS)}
+    out["zh"].sort(key=lambda x: rank.get(x[0].lower(), 99))
+    return out
+
+
+def sidecar_signature(path):
+    """Cambia cuando aparece, cambia o se borra un .srt del video."""
+    sig = []
+    for subs in sidecar_subs(path).values():
+        for _tag, p in subs:
+            try:
+                sig.append([os.path.basename(p), os.path.getsize(p), int(os.path.getmtime(p))])
+            except OSError:
+                pass
+    return sorted(sig)
+
+
+def read_srt_file(path):
+    with open(path, "rb") as f:
+        raw = f.read()
+    for enc in ("utf-8-sig", "utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "gb18030", "cp1252"):
+        try:
+            return parse_srt(raw.decode(enc))
+        except UnicodeDecodeError:
+            continue
+    return []
+
+
+def usable_zh(cues):
+    """Sirve como chino: tiene chino de verdad y no es el automatico de YouTube (repite cada linea al avanzar)."""
+    if len(cues) < 3 or han_ratio(cues) < 0.5:
+        return False
+    texts = [" ".join(c["lines"]) for c in cues]
+    return sum(1 for a, b in zip(texts, texts[1:]) if len(b) > 1 and (b.startswith(a) or a.endswith(b))) < 0.3 * len(cues)
+
+
+def local_relocate(path):
+    """Si el archivo es uno de la lista que cambio de lugar, lo sigue (conserva el video y sus subtitulos)."""
+    name, size = os.path.normcase(os.path.basename(path)), os.path.getsize(path)
+    with _yt_lock:
+        db = yt_db()
+        for vid, e in db.items():
+            old = e.get("archivo")
+            if not old or os.path.exists(old) or (os.path.normcase(os.path.basename(old)) != name and e.get("tamano") != size):
+                continue
+            e["archivo"] = path
+            if e.get("estado") == "error":
+                e.update(estado="en cola", error=None)
+            write_json(YT_DB, db)
+            log(f"Carpeta: {vid} ahora esta en {path}")
+            _yt_wake.set()
+            return True
+    return False
+
+
+def scan_local_folder():
+    folder = local_folder()
+    os.makedirs(folder, exist_ok=True)
+    for vid, e in yt_db().items():  # sacado de la lista y sin archivo: si lo volves a bajar, tiene que aparecer
+        if e.get("borrado") and e.get("archivo") and not os.path.exists(e["archivo"]):
+            yt_update(vid, archivo=None)
+    known = {os.path.normcase(e["archivo"]): (v, e) for v, e in yt_db().items() if e.get("archivo")}
+    for path in folder_videos(folder):
+        vid, e = known.get(os.path.normcase(path), (None, None))
+        try:
+            st = os.stat(path)
+            subs = sidecar_signature(path)
+        except OSError:  # lo movieron o lo borraron recien
+            continue
+        now = [st.st_size, st.st_mtime, subs]
+        prev, _seen_files[path] = _seen_files.get(path), now
+        # se espera a que el video y sus .srt dejen de cambiar (que terminen de bajarse o copiarse)
+        newest = max([st.st_mtime] + [s[2] for s in subs])
+        if prev != now or time.time() - newest <= 20 or not st.st_size:
+            continue
+        if not e:
+            local_relocate(path) or local_add(path)
+        elif e.get("estado") in ("listo", "error") and e.get("local") and e.get("subs_archivo", []) != subs:
+            log(f"Carpeta: cambiaron los .srt de {e.get('titulo')}, rehago los subtítulos")
+            try:
+                os.remove(yt_data_path(vid))
+            except FileNotFoundError:
+                pass
+            yt_update(vid, estado="en cola")
+            _yt_wake.set()
+
+
+def local_scanner():
+    while True:
+        try:
+            scan_local_folder()
+        except Exception as e:
+            log("Carpeta: no pude revisarla:", repr(e))
+        time.sleep(30)
+
+
+def probe_duration(path):
+    fp = shutil.which("ffprobe")
+    if not fp:
+        return 0
+    p = subprocess.run([fp, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path], capture_output=True,
+                       text=True, timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    try:
+        return int(float(p.stdout.strip()))
+    except ValueError:
+        return 0
+
+
+def make_thumbnail(path, vid, dur):
+    out = os.path.join(YT_THUMBS, f"{vid}.jpg")
+    ff = shutil.which("ffmpeg") or "ffmpeg"
+    subprocess.run([ff, "-nostdin", "-v", "error", "-y", "-ss", str(max(1, dur // 10)), "-i", path, "-frames:v", "1",
+                    "-vf", "scale=640:-2", out], capture_output=True, timeout=120,
+                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return os.path.exists(out)
+
+
+def yt_process_local(vid):
+    """Video de tu carpeta: no se le pregunta nada a YouTube; el chino sale de los .srt o de transcribir el audio."""
+    with klock(("yt", vid)):
+        e = yt_db().get(vid)
+        if not e or e.get("borrado"):
+            return
+        path = e.get("archivo")
+        if not path or not os.path.exists(path):
+            yt_update(vid, estado="error", error="No encuentro el archivo. Si lo moviste dentro de la carpeta, lo busco solo.")
+            return
+        data = read_json(yt_data_path(vid))
+        if e.get("estado") == "listo" and data and data.get("v") == DATA_VERSION:
+            return
+        dur = probe_duration(path)
+        subs = sidecar_signature(path)
+        upd = {"duracion": dur, "estado": "subtitulos", "error": None, "tamano": os.path.getsize(path), "subs_archivo": subs}
+        if not e.get("miniatura") and make_thumbnail(path, vid, dur):
+            upd["miniatura_local"] = True
+        yt_update(vid, **upd)
+        data = yt_build_data(vid, {}, sidecar_subs(path))
+        yt_update(vid, estado="listo", origen_chino=data.get("origen_chino"), lineas_es=data["es_info"]["lineas"])
+
+
+def yt_data_path(vid):
+    return os.path.join(CACHE, f"yt_{vid}.json")
+
+
+def parse_json3(text):
+    """Subtitulos de YouTube en formato json3 -> [{a, b, lines}]."""
+    cues = []
+    for e in json.loads(text).get("events", []):
+        segs = e.get("segs")
+        if not segs:
+            continue
+        lines = [html.unescape(TAGS.sub("", l)).strip() for l in "".join(s.get("utf8", "") for s in segs).split("\n")]
+        lines = [l for l in lines if l]
+        if lines:
+            a = int(e.get("tStartMs", 0))
+            cues.append({"a": a, "b": a + int(e.get("dDurationMs") or 2000), "lines": lines})
+    cues.sort(key=lambda c: c["a"])
+    return cues
+
+
+def yt_fetch_track(info, key):
+    url = next((f["url"] for f in (info.get("subtitles") or {}).get(key, []) if f.get("ext") == "json3"), None)
+    if not url:
+        raise RuntimeError(f"sin json3 para {key}")
+    with ydl() as y:
+        return parse_json3(y.urlopen(url).read().decode("utf-8", "replace"))
+
+
+def _cuda_dlls():
+    """Las DLL de CUDA vienen en los paquetes nvidia-* de pip: hay que avisarle a Windows donde estan."""
+    import importlib.util
+
+    for pkg in ("nvidia.cublas", "nvidia.cudnn"):
+        spec = importlib.util.find_spec(pkg)
+        for base in (spec.submodule_search_locations if spec else None) or []:
+            b = os.path.join(base, "bin")
+            if os.path.isdir(b) and b not in os.environ.get("PATH", ""):
+                os.add_dll_directory(b)
+                os.environ["PATH"] = b + os.pathsep + os.environ.get("PATH", "")
+
+
+HALF2FULL = {",": "，", "?": "？", "!": "！", ":": "：", ";": "；"}
+
+
+def _zh_punct(text):
+    """Whisper usa comas y signos occidentales: junto a caracteres chinos van los chinos."""
+    return re.sub(r"(?<=[㐀-鿿])[,?!:;]|[,?!:;](?=[㐀-鿿])", lambda m: HALF2FULL[m.group(0)], text)
+
+
+def _words_to_cues(segments):
+    """Arma lineas de subtitulo cortas a partir de las palabras con tiempo que da Whisper."""
+    cues, cur, a, b = [], "", None, None
+
+    def flush():
+        nonlocal cur, a, b
+        txt = _zh_punct(cur.strip())
+        if txt and not WHISPER_JUNK.search(txt):
+            cues.append({"a": int(a * 1000), "b": int(max(b, a + 0.7) * 1000), "lines": [txt]})
+        cur, a, b = "", None, None
+
+    for seg in segments:
+        words = seg.words or []
+        if not words:
+            flush()
+            cur, a, b = seg.text, seg.start, seg.end
+            flush()
+            continue
+        for k, w in enumerate(words):
+            if a is not None and w.start - b > 0.8:  # pausa larga: linea nueva
+                flush()
+            token = w.word
+            # a veces el punto viene pegado a la palabra siguiente ("。刷"): se corta ahi
+            cut = max(token.rfind(ch) for ch in "。！？!?")
+            if 0 <= cut < len(token.strip()) - 1 and cur:
+                head, tail = token[:cut + 1], token[cut + 1:]
+                cur += head
+                b = w.start
+                flush()
+                token = tail
+            if a is None:
+                a = w.start
+            cur += token
+            b = w.end
+            n = len(HAN.findall(cur))
+            last = token.strip()[-1:]
+            rest = sum(len(HAN.findall(x.word)) for x in words[k + 1:])  # no dejar un pedacito suelto ("天。")
+            if (last in "。！？!?…" and n >= 2) or (rest > 3 and ((last in "，,、；;：:" and n >= 12) or n >= 24 or b - a >= 7)):
+                flush()
+        flush()
+    return cues
+
+
+def load_audio(path):
+    """Audio del video en mono 16 kHz (lo que espera Whisper), leido con ffmpeg."""
+    import numpy as np
+
+    ff = shutil.which("ffmpeg") or "ffmpeg"
+    p = subprocess.run([ff, "-nostdin", "-v", "error", "-i", path, "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
+                       capture_output=True, timeout=1800, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if p.returncode != 0:
+        raise RuntimeError("ffmpeg no pudo leer el audio: " + p.stderr.decode("utf-8", "replace")[-300:])
+    return np.frombuffer(p.stdout, dtype=np.float32).copy()
+
+
+def whisper_transcribe(path):
+    """Transcribe el audio en chino con Whisper large-v3 en la placa NVIDIA (o en el procesador si no hay)."""
+    with _whisper_lock:
+        _cuda_dlls()
+        os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+        from faster_whisper import WhisperModel
+
+        root = os.path.join(RECURSOS, "models")
+        try:
+            model = WhisperModel("large-v3", device="cuda", compute_type="float16", download_root=root)
+        except Exception as e:
+            log("Whisper: no pude usar la placa de video, uso el procesador:", repr(e))
+            model = WhisperModel("large-v3", device="cpu", compute_type="int8", download_root=root)
+        t0 = time.time()
+        try:
+            segments, _info = model.transcribe(load_audio(path), language="zh", vad_filter=True, word_timestamps=True,
+                                               condition_on_previous_text=False,
+                                               initial_prompt="以下是普通话的句子，请使用简体中文和标点符号。")
+            cues = _words_to_cues(segments)
+        finally:
+            del model
+            gc.collect()
+        log(f"Whisper: {len(cues)} lineas en {time.time() - t0:.0f}s")
+        return cues
+
+
+def yt_build_data(vid, info, files=None):
+    """Chino (subtitulos del autor, .srt de al lado del video o transcripcion del audio) + pinyin + espanol."""
+    subs = info.get("subtitles") or {}
+    files = files or {}
+    zk = next((k for k in YT_ZH_KEYS if k in subs), None) or next((k for k in subs if k.lower().startswith("zh")), None)
+    t0 = time.time()
+    parsed = None
+    for tag, p in files.get("zh", []):
+        cues = read_srt_file(p)
+        if usable_zh(cues):
+            parsed, origen = cues, f"archivo .{tag}.srt"
+            break
+        log(f"YouTube {vid}: el archivo .{tag}.srt no sirve como chino, sigo sin él")
+    if parsed:
+        pass
+    elif zk:
+        parsed, origen = yt_fetch_track(info, zk), f"subtítulos del video ({zk})"
+    else:
+        path = yt_video_path(vid)
+        if not path:
+            raise RuntimeError("no hay subtitulos en chino ni video para transcribir")
+        parsed, origen = whisper_transcribe(path), "transcripción del audio (Whisper)"
+    d = stage1_cues(parsed)
+    d.update(src=f"youtube:{vid}", origen_chino=origen)
+    es_keys = [k for k in subs if k.lower().startswith("es")]
+    en_keys = [k for k in subs if k.lower().startswith("en")]
+    side = lambda lang: [(f"archivo .{tag}.srt", lambda p=p: read_srt_file(p)) for tag, p in files.get(lang, [])]
+    fill_spanish(d, side("es") + [(f"YouTube {k}", lambda k=k: yt_fetch_track(info, k)) for k in es_keys],
+                 lambda: side("en") + [(f"YouTube {k}", lambda k=k: yt_fetch_track(info, k)) for k in en_keys])
+    write_json(yt_data_path(vid), d)
+    log(f"YouTube {vid}: chino de {origen}, español {d['es_info']['lineas']} ({time.time() - t0:.0f}s)")
+    return d
+
+
+def yt_oembed(vid):
+    try:
+        r = requests.get("https://www.youtube.com/oembed", timeout=15,
+                         params={"url": f"https://www.youtube.com/watch?v={vid}", "format": "json"})
+        if r.ok:
+            d = r.json()
+            return {k: v for k, v in (("titulo", d.get("title")), ("canal", d.get("author_name")),
+                                      ("miniatura", d.get("thumbnail_url"))) if v}
+    except Exception:
+        pass
+    return {}
+
+
+def yt_process(vid):
+    """Datos del video, descarga (para verlo en la tele) y subtitulos."""
+    with klock(("yt", vid)):
+        e = yt_db().get(vid)
+        if not e or e.get("borrado"):
+            return
+        data = read_json(yt_data_path(vid))
+        if e.get("estado") == "listo" and yt_video_path(vid) and data and data.get("v") == DATA_VERSION:
+            return
+        url = f"https://www.youtube.com/watch?v={vid}"
+        if e.get("titulo") in (None, vid):  # titulo y canal por la consulta publica (funciona aunque bloqueen la descarga)
+            yt_update(vid, **yt_oembed(vid))
+        with ydl({"skip_download": True}) as y:
+            info = y.extract_info(url, download=False)
+        yt_update(vid, titulo=info.get("title") or vid, canal=info.get("channel") or info.get("uploader") or "",
+                  duracion=int(info.get("duration") or 0), fecha=info.get("upload_date") or "",
+                  miniatura=info.get("thumbnail") or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
+                  descripcion=(info.get("description") or "")[:600], subs_youtube=sorted(info.get("subtitles") or {}),
+                  estado="descargando", error=None)
+        if not yt_video_path(vid):
+            t0 = time.time()
+            with ydl({"format": YT_FORMAT, "merge_output_format": "mp4",
+                      "outtmpl": os.path.join(YT_VIDEOS, "%(id)s.%(ext)s")}) as y:
+                y.download([url])
+            log(f"YouTube {vid}: video bajado ({time.time() - t0:.0f}s)")
+        if not (data and data.get("v") == DATA_VERSION):
+            yt_update(vid, estado="subtitulos")
+            data = yt_build_data(vid, info)
+        yt_update(vid, estado="listo", origen_chino=data.get("origen_chino"), lineas_es=data["es_info"]["lineas"])
+
+
+def yt_get_data(vid):
+    d = read_json(yt_data_path(vid))
+    if d and d.get("v") == DATA_VERSION:
+        return d
+    e = yt_db().get(vid)
+    if not e:
+        return None
+    (yt_process_local if e.get("local") else yt_process)(vid)
+    return read_json(yt_data_path(vid))
+
+
+def yt_sync_playlist():
+    m = re.search(r"[?&]list=([A-Za-z0-9_-]+)", cfg().get("youtube_playlist") or "")
+    if not m:
+        return
+    with ydl({"extract_flat": "in_playlist", "skip_download": True}) as y:
+        info = y.extract_info(f"https://www.youtube.com/playlist?list={m.group(1)}", download=False)
+    for e in info.get("entries") or []:
+        if e and YT_ID.match(str(e.get("id", ""))):
+            yt_add(e["id"], origen="playlist")
+
+
+def yt_cleanup():
+    files = sorted((os.path.join(YT_VIDEOS, f) for f in os.listdir(YT_VIDEOS)), key=os.path.getmtime)
+    total = sum(os.path.getsize(f) for f in files)
+    while files and total > YT_MAX_GB * 1024 ** 3:
+        f = files.pop(0)
+        total -= os.path.getsize(f)
+        vid = os.path.splitext(os.path.basename(f))[0]
+        log("YouTube: falta espacio, borro el video", vid)
+        os.remove(f)
+        yt_update(vid, estado="en cola")  # si lo volves a abrir, se baja de nuevo
+
+
+def yt_worker():
+    while True:
+        _yt_wake.wait(600)  # al agregar un video, o cada 10 min para revisar la playlist
+        _yt_wake.clear()
+        try:
+            yt_sync_playlist()
+        except Exception as e:
+            log("YouTube: no pude leer la playlist:", repr(e))
+        pending = [v for v, e in yt_db().items() if not e.get("borrado") and (
+            e.get("estado") not in ("listo", "error")
+            or (e.get("estado") == "listo" and (read_json(yt_data_path(v)) or {}).get("v") != DATA_VERSION)
+            or yt_retry_due(e))]
+        for vid in pending:
+            e = yt_db().get(vid) or {}
+            if e.get("estado") == "error":
+                yt_update(vid, reintentos=e.get("reintentos", 0) + 1)
+            try:
+                (yt_process_local if e.get("local") else yt_process)(vid)
+            except Exception as ex:
+                if e.get("local") and (yt_db().get(vid) or {}).get("archivo") != e.get("archivo"):
+                    yt_update(vid, estado="en cola", error=None)  # lo movieron mientras se procesaba y ya se encontro
+                    _yt_wake.set()
+                    continue
+                if e.get("local") and not os.path.exists(e.get("archivo") or ""):
+                    ex = RuntimeError("El archivo cambió de lugar mientras lo procesaba. Si sigue en la carpeta, lo busco solo.")
+                log(f"YouTube {vid}: error {ex!r}")
+                yt_update(vid, estado="error", error=str(ex)[:300], ultimo_intento=time.time())
+        try:
+            yt_cleanup()
+        except Exception as e:
+            log("YouTube: limpieza fallo:", repr(e))
+
+
+YT_BLOCKED = "not a bot"
+YT_RETRY_EVERY = 6 * 3600
+YT_RETRY_MAX = 8  # dos dias
+
+
+def yt_retry_due(e):
+    """Si YouTube bloqueo la descarga ("confirma que no sos un bot"), se vuelve a intentar mas tarde, como un
+    pedido normal (sin esquivar el control): cada 6 horas, hasta 8 veces."""
+    return (e.get("estado") == "error" and not e.get("local") and YT_BLOCKED in (e.get("error") or "")
+            and e.get("reintentos", 0) < YT_RETRY_MAX
+            and time.time() - e.get("ultimo_intento", 0) > YT_RETRY_EVERY)
+
+
+def yt_error_text(e):
+    err = e.get("error") or ""
+    if YT_BLOCKED in err:
+        left = YT_RETRY_MAX - e.get("reintentos", 0)
+        return ("YouTube está bloqueando las descargas desde esta conexión por ahora. "
+                + (f"Lo vuelvo a intentar solo cada 6 horas ({left} intentos más)." if left > 0 else
+                   "Ya no lo reintento solo: pegá el enlace de nuevo más adelante."))
+    return err
+
+
+def yt_thumb(e, base=""):
+    vid = e["id"]
+    if e.get("miniatura_local"):
+        return f"{base}/youtube/miniatura/{vid}.jpg"
+    return e.get("miniatura") or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+
+
+def yt_meta(e, full=False, base=""):
+    vid = e["id"]
+    dur = int(e.get("duracion") or 0)
+    state = YT_STATES.get(e.get("estado"), e.get("estado") or "")
+    desc = " · ".join(x for x in (e.get("canal"), f"{dur // 60}:{dur % 60:02d}" if dur else "", state) if x)
+    meta = {"id": YT_PREFIX + vid, "type": "movie", "name": e.get("titulo") or vid, "posterShape": "landscape",
+            "poster": yt_thumb(e, base), "description": desc, "releaseInfo": (e.get("fecha") or "")[:4]}
+    if full:
+        from_youtube = not (e.get("local") and e.get("origen") == "carpeta")
+        meta.update(background=f"https://i.ytimg.com/vi/{vid}/maxresdefault.jpg" if from_youtube else yt_thumb(e, base),
+                    runtime=f"{max(1, dur // 60)} min" if dur else None,
+                    description=desc + ("\n\n" + e["descripcion"] if e.get("descripcion") else ""))
+        if from_youtube:
+            meta["website"] = f"https://www.youtube.com/watch?v={vid}"
+    return meta
+
+
+def yt_page(base, msg=""):
+    db = yt_db()
+    vids = sorted((e for e in db.values() if not e.get("borrado")), key=lambda e: e.get("agregado", ""), reverse=True)
+    busy = any(e.get("estado") not in ("listo", "error") for e in vids)
+    rows = []
+    for e in vids:
+        vid = e["id"]
+        dur = int(e.get("duracion") or 0)
+        extra = e.get("origen_chino") or ""
+        if e.get("estado") == "error":
+            extra = yt_error_text(e)
+        if e.get("local"):
+            extra = f"Archivo: {os.path.basename(e.get('archivo') or '')}" + (f" · {extra}" if extra else "")
+        rows.append(
+            f'<li><img src="{html.escape(yt_thumb(e))}" alt=""><div><b>{html.escape(e.get("titulo") or vid)}</b>'
+            f'<br><span>{html.escape(e.get("canal") or "")}{" · %d:%02d" % (dur // 60, dur % 60) if dur else ""}'
+            f' · <i>{html.escape(YT_STATES.get(e.get("estado"), ""))}</i></span>'
+            f'<br><small>{html.escape(extra)}</small>'
+            f'<form method="post" action="/youtube/borrar"><input type="hidden" name="id" value="{vid}">'
+            f'<button>Borrar</button></form></div></li>')
+    addon = f"{base}/youtube/manifest.json"
+    web = "https://web.stremio.com/#/addons?addon=" + urllib.parse.quote(addon, safe="")
+    playlist = html.escape(cfg().get("youtube_playlist") or "")
+    note = f'<p class="ok">{html.escape(msg)}</p>' if msg else ""
+    return f"""<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Chino en la tele · YouTube</title>
+<link rel="manifest" href="/youtube/app.webmanifest"><meta name="theme-color" content="#7b5bf5">
+{'<meta http-equiv="refresh" content="20">' if busy else ''}
+<style>body{{font-family:system-ui,sans-serif;max-width:680px;margin:20px auto;padding:0 14px;color:#1a1a1a;line-height:1.4}}
+textarea,input[type=text]{{width:100%;box-sizing:border-box;font-size:16px;padding:8px;border:1px solid #bbb;border-radius:8px}}
+button,.btn{{display:inline-block;margin-top:6px;padding:8px 14px;border:0;border-radius:8px;background:#7b5bf5;color:#fff;font-size:15px;text-decoration:none}}
+ul{{list-style:none;padding:0}}li{{display:flex;gap:10px;margin:0 0 14px}}li img{{width:150px;height:84px;object-fit:cover;border-radius:6px}}
+li button{{background:#999;padding:4px 10px;font-size:13px}}span{{color:#555}}small{{color:#888}}.ok{{background:#e8f5e9;padding:8px;border-radius:8px}}
+details{{margin:14px 0}}</style></head><body>
+<h1>YouTube 中文</h1>{note}
+<form method="post" action="/youtube/agregar"><textarea name="enlaces" rows="2" placeholder="Pegá acá uno o más enlaces de YouTube"></textarea>
+<button>Agregar</button></form>
+<p>Aparecen en Stremio, en la fila <b>YouTube 中文</b>. Si el video trae subtítulos en chino los uso; si no, transcribo el audio
+con tu placa de video (tarda un par de minutos).</p>
+<p>¿Bajaste un video por tu cuenta? Guardalo en la carpeta <b>{html.escape(local_folder())}</b> de la PC (suelto o en su propia
+subcarpeta) y aparece solo. Si al lado hay subtítulos <b>.zh-Hans.srt</b>, <b>.es.srt</b> o <b>.en.srt</b>, los uso.</p>
+<details><summary>Agregar desde la app de YouTube</summary>
+<p>En el celular, en el menú de Chrome de esta página: <b>Agregar a la pantalla principal → Instalar</b>. Después, en YouTube,
+<b>Compartir → Chino TV</b> agrega el video directo.</p>
+<p>O usá una playlist (pública u oculta): todo lo que guardes ahí, incluso desde la app de YouTube de la tele, aparece solo.</p>
+<form method="post" action="/youtube/playlist"><input type="text" name="playlist" value="{playlist}" placeholder="Enlace de la playlist">
+<button>Guardar playlist</button></form></details>
+<details><summary>Instalar en Stremio (una sola vez)</summary><p><a class="btn" href="{html.escape(web)}">Instalar YouTube 中文</a></p></details>
+<h2>Videos ({len(vids)})</h2><ul>{"".join(rows) or "<li>Todavía no agregaste videos.</li>"}</ul>
+<script>if("serviceWorker" in navigator)navigator.serviceWorker.register("/youtube/sw.js");</script></body></html>"""
+
+
+YT_WEBMANIFEST = {
+    "name": "Chino en la tele", "short_name": "Chino TV", "start_url": "/youtube/", "scope": "/youtube/",
+    "display": "standalone", "background_color": "#ffffff", "theme_color": "#7b5bf5",
+    "icons": [{"src": "/youtube/icono-192.png", "sizes": "192x192", "type": "image/png"},
+              {"src": "/youtube/icono-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}],
+    "share_target": {"action": "/youtube/compartir", "method": "GET",
+                     "params": {"title": "title", "text": "text", "url": "url"}},
+}
+YT_SW = ("self.addEventListener('install',e=>self.skipWaiting());"
+         "self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));"
+         "self.addEventListener('fetch',()=>{});")
+
+
+# ---------------------------------------------------------------- HTTP
+def install_page(base):
+    items = []
+    for key, m in MODES.items():
+        url = f"{base}/manifest.json" if key == "completo" else f"{base}/{key}/manifest.json"
+        web = "https://web.stremio.com/#/addons?addon=" + urllib.parse.quote(url, safe="")
+        items.append(f'<li><b>{html.escape(m["name"])}</b><br><span>{html.escape(m["description"])}</span><br>'
+                     f'<a class="btn" href="{html.escape(web)}">Instalar en Stremio</a><code>{html.escape(url)}</code></li>')
+    url = f"{base}/youtube/manifest.json"
+    web = "https://web.stremio.com/#/addons?addon=" + urllib.parse.quote(url, safe="")
+    items.append(f'<li><b>{html.escape(YOUTUBE_ADDON["name"])}</b><br><span>{html.escape(YOUTUBE_ADDON["description"])} '
+                 f'Los videos se agregan en <a href="/youtube/">{html.escape(base)}/youtube</a>.</span><br>'
+                 f'<a class="btn" href="{html.escape(web)}">Instalar en Stremio</a><code>{html.escape(url)}</code></li>')
+    url = f"{base}/opensubs/manifest.json"
+    web = "https://web.stremio.com/#/addons?addon=" + urllib.parse.quote(url, safe="")
+    items.append(f'<li><b>{html.escape(OPENSUBS["name"])}</b> (opcional)<br><span>{html.escape(OPENSUBS["description"])} '
+                 f'Después de instalarlo, desinstalá «OpenSubtitles v3» en Stremio &gt; Addons.</span><br>'
+                 f'<a class="btn" href="{html.escape(web)}">Instalar en Stremio</a><code>{html.escape(url)}</code></li>')
+    return f"""<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Subtítulos para aprender chino</title>
+<style>body{{font-family:system-ui,sans-serif;max-width:640px;margin:24px auto;padding:0 16px;line-height:1.45;color:#1a1a1a}}
+li{{margin:0 0 18px}}span{{color:#555}}code{{display:block;font-size:12px;color:#777;word-break:break-all}}
+.btn{{display:inline-block;margin:6px 0 2px;padding:8px 14px;border-radius:8px;background:#7b5bf5;color:#fff;text-decoration:none}}
+.t1{{color:#e53935}}.t2{{color:#2e9e44}}.t3{{color:#1e6fd9}}.t4{{color:#8e44ad}}.t5{{color:#888}}</style></head><body>
+<h1>Subtítulos para aprender chino</h1>
+<p><a class="btn" href="/app/">Abrir Chino TV Web (videos, subtítulos triples y tarjetas)</a></p>
+<p>Abrí esta página en un navegador donde tengas la sesión de Stremio iniciada (la misma cuenta que la tele) y tocá
+<b>Instalar</b> en cada modo que quieras. En la tele aparecen en los subtítulos, dentro de <b>Chino / 中文</b>.</p>
+<ol>{"".join(items)}</ol>
+<p>Colores del pinyin: <span class="t1">1º tono</span> · <span class="t2">2º tono</span> · <span class="t3">3º tono</span> ·
+<span class="t4">4º tono</span> · <span class="t5">neutro</span></p></body></html>"""
+
+
+STARTED = time.strftime("%Y-%m-%d %H:%M:%S")
+_streams = {"abiertos": 0, "ultimo": 0.0}
+_streams_lock = threading.Lock()
+
+
+def status():
+    """Lo usa equipo.py antes de publicar: reiniciar el addon corta el video que se este viendo desde la PC."""
+    vids = [e for e in yt_db().values() if not e.get("borrado")]
+    return {"version": VERSION, "desde": STARTED,
+            "procesando": [e.get("titulo") or e["id"] for e in vids if e.get("estado") in ("descargando", "subtitulos")],
+            "en_cola": sum(e.get("estado") == "en cola" for e in vids),
+            "viendo": _streams["abiertos"] > 0 or time.time() - _streams["ultimo"] < 120}
+
+
+# asi se presentan curl, Invoke-WebRequest y Python: alguien probando el addon, no la tele mirando un video
+DE_PRUEBA = re.compile(r"curl|wget|powershell|python", re.I)
+
+
+class H(BaseHTTPRequestHandler):
+    def base(self):
+        prefix = getattr(self, "_token_prefix", "")
+        if PUBLIC_URL:
+            return PUBLIC_URL + prefix
+        host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host", f"127.0.0.1:{PORT}")
+        proto = self.headers.get("X-Forwarded-Proto") or ("http" if host.startswith(("127.", "localhost")) else "https")
+        return f"{proto}://{host}{prefix}"
+
+    head_only = False
+
+    def _cors(self):
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "*")
+        self.send_header("Access-Control-Allow-Private-Network", "true")
+
+    def send(self, code, body, ctype="application/json; charset=utf-8"):
+        data = body.encode("utf-8") if isinstance(body, str) else body
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self._cors()
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        if not self.head_only:
+            self.wfile.write(data)
+
+    def send_json(self, obj):
+        return self.send(200, json.dumps(obj, ensure_ascii=False))
+
+    def redirect(self, location):
+        self.send_response(303)
+        self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def send_file(self, path, ctype):
+        """Archivo con soporte de Range (para poder adelantar y atrasar el video en la tele)."""
+        size = os.path.getsize(path)
+        start, end, code = 0, size - 1, 200
+        m = re.match(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
+                start = int(m.group(1))
+                end = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+            else:
+                start = max(0, size - int(m.group(2)))
+            if start > end:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.end_headers()
+                return
+            code = 206
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        if code == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self._cors()
+        self.end_headers()
+        if self.head_only:
+            return
+        with open(path, "rb") as f:
+            f.seek(start)
+            left = end - start + 1
+            while left > 0:
+                chunk = f.read(min(1 << 20, left))
+                if not chunk:
+                    break
+                try:
+                    self.wfile.write(chunk)
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                    break
+                left -= len(chunk)
+
+    def do_OPTIONS(self):
+        self.send(204, b"")
+
+    def do_HEAD(self):
+        self.head_only = True
+        self.do_GET()
+
+    def do_POST(self):
+        path = self.path.split("?")[0]
+        try:
+            path = web_app.prepare_and_authorize(self, sys.modules[__name__], path)
+            if path is None:
+                return
+            if web_app.handle_post(self, sys.modules[__name__], path):
+                return
+            n = int(self.headers.get("Content-Length") or 0)
+            form = urllib.parse.parse_qs(self.rfile.read(min(n, 100000)).decode("utf-8", "replace"))
+            field = lambda k: (form.get(k) or [""])[0]
+            if path == "/youtube/agregar":
+                ids = yt_parse_ids(field("enlaces"))
+                added = [v for v in ids if yt_add(v)]
+                msg = f"Agregado{'s' if len(added) != 1 else ''}: {len(added)} video{'s' if len(added) != 1 else ''}." if ids else "No encontré enlaces de YouTube."
+                return self.redirect("/youtube/?ok=" + urllib.parse.quote(msg))
+            if path == "/youtube/borrar":
+                vid = field("id")
+                if YT_ID.match(vid):
+                    yt_delete(vid)
+                return self.redirect("/youtube/?ok=" + urllib.parse.quote("Video borrado."))
+            if path == "/youtube/playlist":
+                url = field("playlist").strip()
+                if url and not re.search(r"[?&]list=[A-Za-z0-9_-]+", url):
+                    return self.redirect("/youtube/?ok=" + urllib.parse.quote("Ese enlace no parece una playlist de YouTube."))
+                conf_path = os.path.join(DATOS, "config.json")
+                conf = read_json(conf_path) or {}
+                conf["youtube_playlist"] = url
+                write_json(conf_path, conf)
+                _yt_wake.set()
+                return self.redirect("/youtube/?ok=" + urllib.parse.quote("Playlist guardada." if url else "Playlist quitada."))
+            self.send(404, '{"error":"not found"}')
+        except Exception as e:
+            log("error POST:", repr(e))
+            self.send(500, '{"error":"internal"}')
+
+    def youtube_get(self, path):
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        if path in ("/youtube", "/youtube/"):
+            return self.send(200, yt_page(self.base(), (query.get("ok") or [""])[0]), "text/html; charset=utf-8")
+        if path == "/youtube/manifest.json":
+            return self.send_json({**YOUTUBE_ADDON, "version": VERSION, "resources": ["catalog", "meta", "stream"],
+                                   "types": ["movie"], "idPrefixes": [YT_PREFIX], "logo": f"{self.base()}/youtube/icono-192.png",
+                                   "catalogs": [{"type": "movie", "id": "youtube-chino", "name": "YouTube 中文"}]})
+        if re.fullmatch(r"/youtube/catalog/movie/youtube-chino(?:/[^/]*)?\.json", path):
+            vids = sorted((e for e in yt_db().values() if not e.get("borrado")),
+                          key=lambda e: e.get("agregado", ""), reverse=True)
+            return self.send_json({"metas": [yt_meta(e, base=self.base()) for e in vids], "cacheMaxAge": 30})
+        m = re.fullmatch(r"/youtube/(meta|stream)/movie/([^/]+)\.json", path)
+        if m:
+            vid = urllib.parse.unquote(m.group(2))[len(YT_PREFIX):]
+            e = yt_db().get(vid)
+            if not e or e.get("borrado"):
+                return self.send_json({"meta": None} if m.group(1) == "meta" else {"streams": []})
+            if m.group(1) == "meta":
+                return self.send_json({"meta": yt_meta(e, full=True, base=self.base()), "cacheMaxAge": 30})
+            streams = []
+            vp = yt_video_path(vid)
+            if vp:
+                ext = os.path.splitext(vp)[1].lower()
+                streams.append({"url": f"{self.base()}/youtube/video/{vid}{ext}", "name": "PC",
+                                "title": "Desde tu PC" + (" (tu carpeta)" if e.get("local") else " (hasta 1080p)"),
+                                "behaviorHints": {"bingeGroup": "youtube-chino"}})
+            else:
+                _yt_wake.set()
+            if not (e.get("local") and e.get("origen") == "carpeta"):  # los de tu carpeta no estan en YouTube
+                streams.append({"ytId": vid, "name": "YouTube", "title": "Directo de YouTube"})
+            return self.send_json({"streams": streams, "cacheMaxAge": 30})
+        m = re.fullmatch(r"/youtube/video/([A-Za-z0-9_-]{11})(\.[a-z0-9]{3,4})", path)
+        if m and yt_video_path(m.group(1)):
+            vp = yt_video_path(m.group(1))
+            with _streams_lock:
+                _streams["abiertos"] += 1
+            try:
+                return self.send_file(vp, LOCAL_TYPES.get(os.path.splitext(vp)[1].lower(), "video/mp4"))
+            finally:
+                with _streams_lock:
+                    _streams.update(abiertos=_streams["abiertos"] - 1, ultimo=time.time())
+        m = re.fullmatch(r"/youtube/miniatura/([A-Za-z0-9_-]{11})\.jpg", path)
+        if m and os.path.exists(os.path.join(YT_THUMBS, f"{m.group(1)}.jpg")):
+            return self.send_file(os.path.join(YT_THUMBS, f"{m.group(1)}.jpg"), "image/jpeg")
+        if path == "/youtube/app.webmanifest":
+            return self.send(200, json.dumps(YT_WEBMANIFEST, ensure_ascii=False), "application/manifest+json")
+        if path == "/youtube/sw.js":
+            return self.send(200, YT_SW, "text/javascript")
+        m = re.fullmatch(r"/youtube/(icono-(?:192|512)\.png)", path)
+        if m and os.path.exists(os.path.join(HERE, "youtube", m.group(1))):
+            return self.send_file(os.path.join(HERE, "youtube", m.group(1)), "image/png")
+        if path == "/youtube/compartir":  # lo que llega con "Compartir" desde la app de YouTube
+            return web_app.handle_share(self, sys.modules[__name__], query)
+        return self.send(404, '{"error":"not found"}')
+
+    def do_GET(self):
+        path = self.path.split("?")[0]  # se compara sin decodificar: el nombre del archivo puede traer "%2F"
+        try:
+            path = web_app.prepare_and_authorize(self, sys.modules[__name__], path)
+            if path is None:
+                return
+            if path == "/estado":
+                return self.send_json(status())
+            if web_app.handle_get(self, sys.modules[__name__], path):
+                return
+            if path == "/youtube" or path.startswith("/youtube/"):
+                return self.youtube_get(path)
+            m = re.fullmatch(r"(?:/(completo|pinyin|espanol|hanzi|opensubs))?(/.*)", path)
+            key, rest = (m.group(1) or "completo"), m.group(2)
+            if key == "opensubs":
+                if rest == "/manifest.json":
+                    man = dict(OPENSUBS, version=VERSION, resources=["subtitles"], types=["movie", "series"],
+                               idPrefixes=["tt"], catalogs=[])
+                    return self.send(200, json.dumps(man, ensure_ascii=False))
+                if re.fullmatch(r"/subtitles/(movie|series)/[^/]+(?:/[^/]*)?\.json", rest):
+                    body = {"subtitles": opensubs_list(rest), "cacheMaxAge": 3600}
+                    return self.send(200, json.dumps(body, ensure_ascii=False))
+                return self.send(404, '{"error":"not found"}')
+            mode = MODES[key]
+            if rest in ("/", "/instalar"):
+                return self.send(200, install_page(self.base()), "text/html; charset=utf-8")
+            if rest == "/manifest.json":
+                man = {"id": mode["id"], "version": VERSION, "name": mode["name"], "description": mode["description"],
+                       "resources": ["subtitles"], "types": ["movie", "series"], "idPrefixes": ["tt"], "catalogs": []}
+                return self.send(200, json.dumps(man, ensure_ascii=False))
+            m = re.fullmatch(r"/subtitles/(movie|series)/([^/]+?)(?:/[^/]*)?\.json", rest)
+            if m:
+                kind, vid = m.group(1), urllib.parse.unquote(m.group(2))
+                i = best_index(kind, vid)
+                subs = []
+                if i is not None:
+                    prewarm(kind, vid)
+                    subs.append({
+                        "id": key,
+                        "url": f"{self.base()}/{key}/srt/{kind}/{urllib.parse.quote(vid)}/{i}.srt?v={VERSION}",
+                        "lang": LANG,
+                    })
+                return self.send(200, json.dumps({"subtitles": subs, "cacheMaxAge": 600}, ensure_ascii=False))
+            m = re.fullmatch(r"/srt/(movie|series)/([^/]+)/(\d+)\.srt", rest)
+            if m:
+                kind, vid, i = m.group(1), urllib.parse.unquote(m.group(2)), int(m.group(3))
+                d = get_data(kind, vid, i, mode["es"])
+                if not d:
+                    return self.send(404, "no hay subtitulos en chino", "text/plain; charset=utf-8")
+                if not DE_PRUEBA.search(self.headers.get("User-Agent") or ""):
+                    anki_enqueue(kind, vid, i)
+                return self.send(200, render(d, mode), "application/x-subrip; charset=utf-8")
+            self.send(404, '{"error":"not found"}')
+        except ConnectionError:
+            pass  # la tele cerro la conexion antes de recibir la respuesta
+        except Exception as e:
+            log("error:", repr(e))
+            self.send(500, '{"error":"internal"}')
+
+    def log_message(self, fmt, *args):
+        line = fmt % args
+        # cada salto del video es un pedido: no ensuciar el registro
+        if any(x in line for x in ("/youtube/video/", "/youtube/icono", "/youtube/miniatura", "GET /estado ", "GET /api/web/overview ", "GET /api/web/auth/status ")):
+            return
+        log(self.address_string(), line)
+
+
+class Servidor(ThreadingHTTPServer):
+    # con la opcion de fabrica, Windows deja que dos addons escuchen en el mismo puerto sin avisar
+    allow_reuse_address = os.name != "nt"
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], ConnectionError):  # si cortaron la conexion, no es un error
+            super().handle_error(request, client_address)
+
+
+def abrir_servidor(espera=12):
+    """Toma el puerto antes de arrancar las tareas: si ya hay un addon andando, este avisa y se va."""
+    fin = time.time() + espera
+    while True:
+        try:
+            return Servidor(("127.0.0.1", PORT), H)
+        except OSError as e:
+            if time.time() > fin:
+                log(f"No arranco: ya hay un addon andando en el puerto {PORT} ({e}). Para probar cambios: .\\equipo.cmd probar")
+                sys.exit(1)
+            time.sleep(0.5)  # puede ser el anterior, que se esta cerrando
+
+
+if __name__ == "__main__":
+    if "--public" in sys.argv:
+        PUBLIC_URL = sys.argv[sys.argv.index("--public") + 1].rstrip("/")
+    if sys.stdout is None:  # arrancado con pythonw (sin ventana): registrar en archivo
+        _log = open(os.path.join(DATOS, "addon.log"), "a", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stderr = _log
+    else:
+        for _s in (sys.stdout, sys.stderr):
+            try:
+                _s.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+    cfg()
+    servidor = abrir_servidor()
+    if "--sin-tareas" not in sys.argv:  # equipo.cmd probar: solo contestar, sin bajar, transcribir ni tocar Anki
+        threading.Thread(target=tools, daemon=True).start()  # precarga
+        threading.Thread(target=anki_worker, daemon=True).start()
+        _anki_wake.set()  # revisar si quedaron episodios pendientes
+        threading.Thread(target=yt_worker, daemon=True).start()
+        _yt_wake.set()  # revisar videos de YouTube pendientes y la playlist
+        threading.Thread(target=local_scanner, daemon=True).start()  # videos que pongas en tu carpeta
+    log(f"Addon v{VERSION} escuchando en http://127.0.0.1:{PORT}/manifest.json")
+    servidor.serve_forever()

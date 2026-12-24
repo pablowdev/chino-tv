@@ -1,0 +1,20 @@
+# Datos locales y claves (nunca subir)
+cookies*.txt
+*.cookies
+.env
+*.key
+config.json
+cache/
+anki/
+youtube/videos/
+youtube/miniaturas/
+youtube/videos.json
+venv/
+models/
+herramientas/
+dist/
+build/
+__pycache__/
+*.pyc
+*.log
+*.tmp

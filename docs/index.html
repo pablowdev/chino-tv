@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0f17">
+  <title>Chino TV · Aprendé mandarín mirando tus videos</title>
+  <meta name="description" content="Subtítulos triples (中文 simplificado + Pinyin con colores + Español/Inglés), desglose HSK y tarjetas Anki desde tu propia PC. Gratis y sin Tailscale.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="nav">
+    <div class="wrap nav-inner">
+      <a href="#" class="brand">
+        <span class="brand-mark">中</span>
+        <span class="brand-name">Chino TV</span>
+      </a>
+      <div class="nav-right">
+        <div class="lang-toggle" id="langToggle" role="group" aria-label="Language">
+          <button type="button" class="active" data-lang="es">ES</button>
+          <button type="button" data-lang="en">EN</button>
+        </div>
+        <a class="nav-link" href="#pasos" data-i18n="navHow">Cómo funciona</a>
+        <a class="nav-link" href="#faq" data-i18n="navFaq">Preguntas</a>
+        <a class="nav-link" href="https://github.com/pablowdev/chino-tv" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- HERO -->
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <span class="eyebrow" data-i18n="eyebrow">Gratis · Código abierto · Corre en tu propia PC</span>
+          <h1 data-i18n="heroTitle">Aprendé mandarín mirando tus videos</h1>
+          <p class="lead" data-i18n="heroLead">
+            Pegá cualquier enlace de YouTube o mirá películas y series con subtítulos triples
+            (中文 simplificado + Pinyin con colores por tono + Español o Inglés), diccionario HSK al tocar y tarjetas Anki.
+            Desde tu PC, tu celular (4G/Wi-Fi, sin Tailscale) o tu TV con Stremio.
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-primary btn-lg" id="downloadBtn" href="https://github.com/pablowdev/chino-tv/releases/latest/download/Chino-TV-Windows.zip">
+              ⬇ <span data-i18n="dlBtn">Descargar para Windows (Gratis)</span>
+            </a>
+            <a class="btn btn-ghost btn-lg" href="#pasos" data-i18n="seeSteps">Ver los 3 pasos</a>
+          </div>
+          <p class="tiny muted" data-i18n="winNote">
+            Windows 10/11 · Sin consola ni comandos · Si Windows muestra aviso de SmartScreen la primera vez: «Más información → Ejecutar de todas formas».
+          </p>
+        </div>
+
+        <!-- DEMO INTERACTIVA EN VIVO -->
+        <div class="demo-card">
+          <div class="demo-video">
+            <div class="demo-scene">
+              <span class="demo-tag" data-i18n="demoBadge">Vista previa interactiva · Tocá una palabra</span>
+              <div class="demo-scene-art">
+                <div class="demo-lantern"></div>
+                <div class="demo-caption-hint" data-i18n="demoHint">Probá cambiar de modo o idioma abajo</div>
+              </div>
+              <div class="demo-overlay" id="demoOverlay">
+                <div class="demo-zh" id="demoZh"></div>
+                <div class="demo-py" id="demoPy"></div>
+                <div class="demo-tr" id="demoTr"></div>
+              </div>
+            </div>
+
+            <div class="demo-controls">
+              <div class="demo-modes" id="demoModes">
+                <button type="button" class="active" data-mode="full" data-i18n="mFull">Completo</button>
+                <button type="button" data-mode="notr" data-i18n="mNoTr">Sin traducción</button>
+                <button type="button" data-mode="nopy" data-i18n="mNoPy">Sin pinyin</button>
+                <button type="button" data-mode="zh" data-i18n="mZh">Solo chino</button>
+              </div>
+              <div class="demo-sub-tools">
+                <button type="button" class="mini-btn" id="demoColorsBtn" data-i18n="mColors">Colores: Sí</button>
+                <button type="button" class="mini-btn" id="demoNextBtn" data-i18n="mNext">Otra frase ↻</button>
+              </div>
+            </div>
+
+            <div class="demo-lookup" id="demoLookup" style="display:none;"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3 PASOS -->
+    <section class="section" id="pasos">
+      <div class="wrap">
+        <h2 class="section-title" data-i18n="stepsTitle">Cómo funciona en 3 pasos simples</h2>
+        <p class="section-sub muted" data-i18n="stepsSub">Cada persona lo instala una sola vez en su propia PC. Tu cuenta de Google y tus videos quedan siempre en tu equipo.</p>
+
+        <div class="steps-grid">
+          <article class="step-card">
+            <div class="step-num">1</div>
+            <h3 data-i18n="s1Title">Instalá en tu PC</h3>
+            <p class="muted" data-i18n="s1Desc">Descomprimí el archivo descargado y hacé doble clic en <code>Instalar-Chino-TV.bat</code>. Instala solo Python, yt-dlp, FFmpeg, Cloudflare Tunnel y los traductores locales, y crea el ícono en tu Escritorio.</p>
+          </article>
+          <article class="step-card">
+            <div class="step-num">2</div>
+            <h3 data-i18n="s2Title">Abrí el Panel y escaneá el QR</h3>
+            <p class="muted" data-i18n="s2Desc">Abrí <code>Chino TV</code> en tu Escritorio, elegí tu navegador para YouTube (ej. Firefox), tocá <strong>«Activar acceso remoto»</strong> (te genera una clave personal) y escaneá el código QR con tu celular.</p>
+          </article>
+          <article class="step-card">
+            <div class="step-num">3</div>
+            <h3 data-i18n="s3Title">Mirá en tu celu, PC o TV</h3>
+            <p class="muted" data-i18n="s3Desc">Pegá cualquier enlace de YouTube desde tu celular (anda con 4G/5G o Wi-Fi, sin Tailscale). Estudiá ahí mismo con los 3 subtítulos, descargá mazos <code>.apkg</code> para Anki o conectá Stremio en tu TV.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- FUNCIONES -->
+    <section class="section section-alt">
+      <div class="wrap">
+        <h2 class="section-title" data-i18n="featTitle">Todo lo que trae adentro</h2>
+        <div class="feat-grid">
+          <div class="feat-card">
+            <div class="feat-ico">🎯</div>
+            <h3 data-i18n="f1Title">Tres subtítulos sincronizados</h3>
+            <p class="muted" data-i18n="f1Desc">Chino simplificado + pinyin separado por palabras con colores por tono (estilo Pleco) + traducción en Español o Inglés, debajo o sobre el video.</p>
+          </div>
+          <div class="feat-card">
+            <div class="feat-ico">🎬</div>
+            <h3 data-i18n="f2Title">Cualquier video de YouTube en HD</h3>
+            <p class="muted" data-i18n="f2Desc">Pegás cualquier enlace desde el celular o la PC. Si el video no trae subtítulos en chino, tu propia PC transcribe el audio con Whisper.</p>
+          </div>
+          <div class="feat-card">
+            <div class="feat-ico">🃏</div>
+            <h3 data-i18n="f3Title">Diccionario HSK y tarjetas Anki</h3>
+            <p class="muted" data-i18n="f3Desc">Tocá cualquier frase para ver cada palabra con nivel HSK, repasá tarjetas directo en la web o bajá el mazo listo (<code>.apkg</code>) para Anki y AnkiDroid.</p>
+          </div>
+          <div class="feat-card">
+            <div class="feat-ico">📺</div>
+            <h3 data-i18n="f4Title">Compatible con TV (Stremio)</h3>
+            <p class="muted" data-i18n="f4Desc">Desde el mismo Panel podés conectar Stremio en tu tele en un toque para ver películas, series y tus videos con los mismos 3 subtítulos.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="section" id="faq">
+      <div class="wrap faq-wrap">
+        <h2 class="section-title" data-i18n="faqTitle">Preguntas frecuentes</h2>
+        <details class="faq-item" open>
+          <summary data-i18n="q1">¿Es realmente gratis? ¿Necesito crear cuentas pagas?</summary>
+          <p class="muted" data-i18n="a1">Sí, 100% gratis. Todo corre en tu propia PC usando herramientas libres (yt-dlp, Whisper, Argos Translate y Cloudflare Tunnel rápido sin cuentas).</p>
+        </details>
+        <details class="faq-item">
+          <summary data-i18n="q2">¿Necesito instalar Tailscale o abrir puertos del router?</summary>
+          <p class="muted" data-i18n="a2">No. El Panel de Control incluye un botón de «Activar acceso remoto» que abre un enlace HTTPS seguro protegido con tu clave personal para que entres desde tu celular por 4G/5G o cualquier Wi-Fi.</p>
+        </details>
+        <details class="faq-item">
+          <summary data-i18n="q3">¿Comparto mi cuenta de Google o mis videos con alguien?</summary>
+          <p class="muted" data-i18n="a3">Nunca. Cada persona corre Chino TV en su propia PC, con su propia conexión y su propia clave personal. Nada pasa por servidores de terceros.</p>
+        </details>
+        <details class="faq-item">
+          <summary data-i18n="q4">¿Tiene que quedar prendida mi PC mientras miro en el celular o la TV?</summary>
+          <p class="muted" data-i18n="a4">Sí, igual que Plex: tu PC es tu servidor personal. También podés descargar el video (.mp4), los subtítulos (.srt) y las tarjetas (.apkg) al celular para usarlos sin conexión.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <span><strong>Chino TV</strong> · <span data-i18n="footText">Proyecto libre para aprender chino mandarín simplificado.</span></span>
+      <span class="tone-legend">
+        <span class="t1">1º</span>
+        <span class="t2">2º</span>
+        <span class="t3">3º</span>
+        <span class="t4">4º</span>
+        <span class="t5">neutro</span>
+      </span>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

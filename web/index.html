@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0f17">
+  <title>Chino TV · Aprender mandarín mirando videos</title>
+  <link rel="manifest" href="/youtube/app.webmanifest">
+  <link rel="icon" href="/youtube/icono-192.png" type="image/png">
+  <link rel="stylesheet" href="/app/styles.css?v=4">
+</head>
+<body>
+  <!-- ==================== PANTALLA DE ACCESO CON CLAVE ==================== -->
+  <section id="loginView" class="login-screen" style="display:none;">
+    <div class="login-lang-top">
+      <div class="segmented lang-switch" id="loginLangSwitch" role="group" aria-label="Language">
+        <button type="button" class="seg-btn active" data-ui-lang="es">ES</button>
+        <button type="button" class="seg-btn" data-ui-lang="en">EN</button>
+      </div>
+    </div>
+    <div class="login-card">
+      <div class="login-logo">中</div>
+      <h1>Chino TV</h1>
+      <p class="muted small" data-i18n="loginDesc">Ingresá tu clave personal para acceder a tu biblioteca.</p>
+      <form id="loginForm" class="login-form">
+        <div class="login-input-wrap">
+          <input id="loginPasswordInput" type="password" data-i18n-placeholder="loginPlaceholder" placeholder="Clave personal..." autocomplete="current-password" required>
+          <button type="button" class="btn btn-subtle btn-sm" id="togglePwdVisBtn" aria-label="Show password">👁</button>
+        </div>
+        <label class="toggle-inline">
+          <input type="checkbox" id="loginRememberCheck" checked> <span data-i18n="loginRemember">Recordar en este dispositivo</span>
+        </label>
+        <div id="loginError" class="login-error" style="display:none;"></div>
+        <button type="submit" class="btn btn-primary btn-block" id="loginSubmitBtn" data-i18n="loginBtn">Entrar</button>
+      </form>
+    </div>
+  </section>
+
+  <header class="topbar" id="appTopbar">
+    <div class="topbar-inner">
+      <button type="button" class="brand" id="brandBtn" data-i18n-title="brandTitle">
+        <span class="brand-mark">中</span>
+        <span class="brand-text">
+          <strong>Chino TV</strong>
+          <small id="brandTagline">中文 · Pinyin · Español</small>
+        </span>
+      </button>
+
+      <div class="topbar-actions">
+        <span class="pill pill-muted" id="dlStatusPill">...</span>
+        <div class="segmented lang-switch" id="uiLangSwitch" role="group" aria-label="Language">
+          <button type="button" class="seg-btn active" data-ui-lang="es">ES</button>
+          <button type="button" class="seg-btn" data-ui-lang="en">EN</button>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="openTvModalBtn">📺 <span class="hide-xs" data-i18n="tvBtnFull">Tele / Stremio</span><span class="show-xs">TV</span></button>
+        <button type="button" class="btn btn-ghost btn-sm" id="logoutBtn" style="display:none;" data-i18n="logoutBtn">Salir</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container" id="appMain">
+    <!-- ==================== VISTA 1: BIBLIOTECA ==================== -->
+    <section id="libraryView">
+      <div class="hero-card">
+        <div class="hero-head">
+          <div>
+            <h1 data-i18n="heroTitle">Tu biblioteca de chino</h1>
+            <p class="muted" data-i18n="heroDesc">Pegá un enlace de YouTube para bajarlo con los 3 subtítulos, o mirá tus videos acá mismo y en Stremio.</p>
+          </div>
+          <div class="tone-legend" aria-label="Tone colors">
+            <span class="t1" data-i18n="tone1">1º</span>
+            <span class="t2" data-i18n="tone2">2º</span>
+            <span class="t3" data-i18n="tone3">3º</span>
+            <span class="t4" data-i18n="tone4">4º</span>
+            <span class="t5" data-i18n="tone5">neutro</span>
+          </div>
+        </div>
+
+        <form id="addForm" class="add-form">
+          <div class="add-input-wrap">
+            <input id="urlInput" type="url" data-i18n-placeholder="urlPlaceholder" placeholder="Pegá un enlace de YouTube acá..." autocomplete="off" spellcheck="false">
+            <button type="button" class="btn btn-subtle btn-sm" id="pasteBtn" data-i18n="paste">Pegar</button>
+          </div>
+          <div class="add-controls">
+            <select id="qualitySelect" aria-label="Video quality">
+              <option value="Full HD 1080p (MP4 - Recomendado)" data-i18n="q1080">1080p HD (Recomendado)</option>
+              <option value="HD 720p (MP4 - más liviano)" data-i18n="q720">720p (más liviano)</option>
+              <option value="Máxima calidad disponible (hasta 4K)" data-i18n="qMax">Máxima (hasta 4K)</option>
+            </select>
+            <button type="submit" class="btn btn-primary" id="addSubmitBtn" data-i18n="addVideo">+ Agregar video</button>
+          </div>
+        </form>
+        <div id="addHint" class="inline-notice" style="display:none;"></div>
+      </div>
+
+      <!-- Descarga activa del descargador local -->
+      <div id="dlActiveCard" class="card progress-card" style="display:none;">
+        <div class="row-between">
+          <div>
+            <span class="pill pill-blue" data-i18n="downloadingPc">Descargando en tu PC</span>
+            <strong id="dlActiveStatus" style="margin-left:8px;">...</strong>
+          </div>
+          <button type="button" class="btn btn-danger btn-sm" id="dlCancelBtn" data-i18n="cancel">Cancelar</button>
+        </div>
+        <div class="muted small" id="dlActiveMeta" style="margin-top:6px;"></div>
+        <div class="progress-track"><div class="progress-fill" id="dlProgressFill"></div></div>
+        <details class="tech-details">
+          <summary data-i18n="techDetails">Ver detalle técnico</summary>
+          <pre id="dlLogBox" class="log-box"></pre>
+        </details>
+      </div>
+
+      <!-- Cola del descargador -->
+      <div id="dlQueueCard" class="card" style="display:none;">
+        <div class="section-mini-title" data-i18n="queueTitle">En cola para descargar</div>
+        <div id="dlQueueList"></div>
+      </div>
+
+      <!-- Avisos recientes del descargador -->
+      <div id="dlHistoryStrip" class="history-strip" style="display:none;"></div>
+
+      <!-- Barra de búsqueda y filtros -->
+      <div class="lib-toolbar">
+        <div class="lib-title-row">
+          <h2><span data-i18n="yourVideos">Tus videos</span> <span class="count-badge" id="videoCount">0</span></h2>
+          <div class="filter-pills" id="statusFilters">
+            <button type="button" class="chip active" data-filter="all" data-i18n="filterAll">Todos</button>
+            <button type="button" class="chip" data-filter="ready" data-i18n="filterReady">Listos</button>
+            <button type="button" class="chip" data-filter="working" data-i18n="filterWorking">En proceso</button>
+          </div>
+        </div>
+        <div class="search-wrap">
+          <input id="searchInput" type="search" data-i18n-placeholder="searchPlaceholder" placeholder="Buscar por título o canal..." autocomplete="off">
+        </div>
+      </div>
+
+      <div id="videoGrid" class="video-grid"></div>
+    </section>
+
+    <!-- ==================== VISTA 2: REPRODUCTOR Y ESTUDIO ==================== -->
+    <section id="playerView" style="display:none;">
+      <div class="player-header">
+        <button type="button" class="btn btn-ghost btn-sm" id="backToLibBtn" data-i18n="backToLib">← Biblioteca</button>
+        <div class="player-title-wrap">
+          <h2 id="playerTitle">...</h2>
+          <div class="muted small" id="playerSubtitleMeta"></div>
+        </div>
+        <div class="player-header-actions">
+          <button type="button" class="btn btn-subtle btn-sm" id="openDownloadModalBtn" data-i18n="downloadBtn">⬇ Descargar</button>
+          <button type="button" class="btn btn-subtle btn-sm" id="sendAnkiBtn">⚡ Mi Anki</button>
+        </div>
+      </div>
+
+      <div class="study-layout">
+        <!-- Columna izquierda: Video + Subtítulos triples + Controles -->
+        <div class="player-main">
+          <div class="video-shell" id="videoShell">
+            <video id="videoEl" controls playsinline preload="metadata"></video>
+            <div class="video-overlay-subs empty" id="videoOverlaySubs" data-size="md" data-pos="bottom" style="display:none;">
+              <div class="sub-zh clickable" id="ovZh"></div>
+              <div class="sub-py" id="ovPy"></div>
+              <div class="sub-es" id="ovEs"></div>
+            </div>
+            <div class="video-empty-state" id="videoMissingState" style="display:none;">
+              <p data-i18n="videoMissing">Este video todavía se está bajando o no tiene archivo local disponible.</p>
+            </div>
+          </div>
+
+          <!-- Selector rápido de ubicación de subtítulos -->
+          <div class="placement-bar">
+            <div class="segmented" id="subPlaceSwitch" role="group" aria-label="Subtitle placement">
+              <button type="button" class="seg-btn active" data-sub-place="below" data-i18n="placeBelow">Debajo</button>
+              <button type="button" class="seg-btn" data-sub-place="overlay" data-i18n="placeOverlay">Sobre video</button>
+              <button type="button" class="seg-btn" data-sub-place="both" data-i18n="placeBoth">Ambos</button>
+            </div>
+            <div class="row-gap">
+              <button type="button" class="btn btn-subtle btn-xs" id="overlayPosBtn" style="display:none;" data-i18n-title="posBtnTitle">⬇ Abajo</button>
+              <button type="button" class="btn btn-subtle btn-xs" id="fullscreenBtn" data-i18n-title="fullscreenTitle">⛶ <span data-i18n="fullscreenShort">Completa</span></button>
+            </div>
+          </div>
+
+          <!-- Escenario de subtítulos triples debajo del video -->
+          <div class="sub-stage" id="subStage" data-size="md">
+            <div class="sub-stage-top">
+              <span class="muted tiny" id="cueCounter">...</span>
+              <div class="row-gap">
+                <div class="segmented sub-lang-switch" id="subLangSwitch" role="group" aria-label="Translation language">
+                  <button type="button" class="seg-btn active" data-sub-lang="es">ES</button>
+                  <button type="button" class="seg-btn" data-sub-lang="en">EN</button>
+                </div>
+                <button type="button" class="btn-link tiny" id="inspectCurrentBtn" data-i18n="inspectWords">🔍 Ver palabras</button>
+              </div>
+            </div>
+            <div id="stageLines" class="sub-stage-lines">
+              <div class="sub-zh clickable" id="stageZh"></div>
+              <div class="sub-py" id="stagePy"></div>
+              <div class="sub-es" id="stageEs"></div>
+            </div>
+          </div>
+
+          <!-- Panel desplegable de diccionario palabra por palabra -->
+          <div class="lookup-panel" id="lookupPanel" style="display:none;">
+            <div class="row-between">
+              <strong class="small" data-i18n="lookupTitle">Desglose de palabras (HSK)</strong>
+              <button type="button" class="btn btn-ghost btn-xs" id="closeLookupBtn" data-i18n="closeBtn">Cerrar ✕</button>
+            </div>
+            <div id="lookupBody" class="lookup-body"></div>
+          </div>
+
+          <!-- Controles de estudio -->
+          <div class="controls-card">
+            <div class="mode-bar" id="modeBar" role="group" aria-label="Difficulty mode">
+              <button type="button" class="mode-btn active" data-mode="completo" data-i18n="modeFull">Completo</button>
+              <button type="button" class="mode-btn" data-mode="pinyin" data-i18n="modeNoTrans">Sin traducción</button>
+              <button type="button" class="mode-btn" data-mode="espanol" data-i18n="modeNoPinyin">Sin pinyin</button>
+              <button type="button" class="mode-btn" data-mode="hanzi" data-i18n="modeHanzi">Solo chino</button>
+            </div>
+
+            <div class="playback-bar">
+              <div class="btn-group">
+                <button type="button" class="btn btn-subtle btn-sm" id="prevCueBtn" data-i18n="prevCue">⏮ Anterior</button>
+                <button type="button" class="btn btn-subtle btn-sm" id="repeatCueBtn" data-i18n="repeatCue">↺ Repetir</button>
+                <button type="button" class="btn btn-subtle btn-sm" id="nextCueBtn" data-i18n="nextCue">Siguiente ⏭</button>
+              </div>
+              <div class="btn-group">
+                <select id="speedSelect" class="select-sm" aria-label="Speed">
+                  <option value="0.75">0.75x</option>
+                  <option value="0.85">0.85x</option>
+                  <option value="1" selected>1x</option>
+                  <option value="1.25">1.25x</option>
+                </select>
+                <button type="button" class="btn btn-subtle btn-sm" id="fontDownBtn">A-</button>
+                <button type="button" class="btn btn-subtle btn-sm" id="fontUpBtn">A+</button>
+                <button type="button" class="btn btn-subtle btn-sm active-toggle" id="toggleColorsBtn" data-i18n="colorsBtn">Colores</button>
+              </div>
+            </div>
+            <div class="shortcuts-hint" data-i18n="shortcutsHint">Atajos en PC: Espacio pausa · R repetir frase · A / D frase anterior/siguiente · 1–4 cambiar modo</div>
+          </div>
+        </div>
+
+        <!-- Columna derecha: Guion sincronizado + Tarjetas HSK -->
+        <aside class="study-side">
+          <div class="side-tabs">
+            <button type="button" class="side-tab active" data-tab="transcript" data-i18n="tabTranscript">📝 Guion</button>
+            <button type="button" class="side-tab" data-tab="vocab"><span data-i18n="tabVocab">🃏 Tarjetas HSK</span> <span class="tab-count" id="vocabTabCount"></span></button>
+          </div>
+
+          <!-- Tab Guion -->
+          <div id="transcriptTab" class="side-pane">
+            <div class="side-toolbar">
+              <input id="transcriptSearch" type="search" data-i18n-placeholder="transcriptSearch" placeholder="Buscar en el guion..." autocomplete="off">
+              <label class="toggle-inline">
+                <input type="checkbox" id="autoScrollCheck" checked> <span data-i18n="followVideo">Seguir</span>
+              </label>
+            </div>
+            <div id="transcriptList" class="transcript-list"></div>
+          </div>
+
+          <!-- Tab Tarjetas HSK -->
+          <div id="vocabTab" class="side-pane" style="display:none;">
+            <div class="vocab-toolbar">
+              <div class="filter-pills" id="hskFilters">
+                <button type="button" class="chip active" data-hsk="all" data-i18n="filterAll">Todos</button>
+                <button type="button" class="chip" data-hsk="1">HSK 1</button>
+                <button type="button" class="chip" data-hsk="2">HSK 2</button>
+                <button type="button" class="chip" data-hsk="3">HSK 3</button>
+                <button type="button" class="chip" data-hsk="4">HSK 4+</button>
+              </div>
+              <div class="vocab-actions-row">
+                <div class="segmented" id="vocabViewSwitch">
+                  <button type="button" class="seg-btn active" data-view="list" data-i18n="viewList">Lista</button>
+                  <button type="button" class="seg-btn" data-view="flashcards" data-i18n="viewReview">Repasar</button>
+                </div>
+                <button type="button" class="btn btn-primary btn-xs" id="quickApkgBtn" data-i18n="quickApkg">⬇ Mazo Anki (.apkg)</button>
+              </div>
+            </div>
+
+            <div id="vocabListPane" class="vocab-list"></div>
+
+            <div id="flashcardPane" class="flashcard-pane" style="display:none;">
+              <div class="fc-progress-row">
+                <span class="muted small" id="fcProgressText">0 / 0</span>
+                <button type="button" class="btn-link tiny" id="fcResetBtn" data-i18n="resetDeck">Reiniciar mazo</button>
+              </div>
+              <div class="flashcard" id="flashcardBox" tabindex="0" role="button">
+                <div class="fc-front">
+                  <span class="hsk-pill" id="fcHsk"></span>
+                  <div class="fc-hanzi" id="fcHanzi"></div>
+                  <div class="fc-ctx-zh" id="fcCtxZh"></div>
+                  <div class="fc-tap-hint" data-i18n="tapToFlip">Tocá para ver la respuesta</div>
+                </div>
+                <div class="fc-back" id="fcBack" style="display:none;">
+                  <hr class="fc-divider">
+                  <div class="fc-pinyin" id="fcPinyin"></div>
+                  <div class="fc-meaning-es" id="fcMeaningPrimary"></div>
+                  <div class="fc-meaning-en" id="fcMeaningSecondary"></div>
+                  <div class="fc-context-box">
+                    <div class="fc-ctx-py" id="fcCtxPy"></div>
+                    <div class="fc-ctx-es" id="fcCtxTrans"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="fc-actions">
+                <button type="button" class="btn btn-subtle btn-sm" id="fcJumpBtn">▶</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="fcAgainBtn" data-i18n="reviewLater">Repasar después</button>
+                <button type="button" class="btn btn-success btn-sm" id="fcKnowBtn" data-i18n="iKnowIt">✓ Ya la sé</button>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== MODAL: DESCARGAR VIDEO / SRT / ANKI ==================== -->
+  <div class="modal-bg" id="downloadModal" style="display:none;">
+    <div class="modal">
+      <div class="row-between">
+        <h3 data-i18n="dlModalTitle">Descargar archivos</h3>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-modal="downloadModal">✕</button>
+      </div>
+      <p class="muted small" id="dlModalVideoTitle"></p>
+
+      <div class="modal-section">
+        <div class="section-mini-title" data-i18n="dlSecVideo">1. Video completo</div>
+        <a id="dlMp4Link" class="btn btn-primary btn-block" href="#" data-i18n="dlMp4Btn">⬇ Descargar video (.mp4)</a>
+      </div>
+
+      <div class="modal-section">
+        <div class="row-between" style="margin-bottom:8px;">
+          <div class="section-mini-title" style="margin:0;" data-i18n="dlSecSrt">2. Subtítulos (.srt)</div>
+          <div class="segmented" id="dlLangSwitch">
+            <button type="button" class="seg-btn active" data-dl-lang="es">Español</button>
+            <button type="button" class="seg-btn" data-dl-lang="en">English</button>
+          </div>
+        </div>
+        <label class="toggle-inline" style="margin-bottom:8px;">
+          <input type="checkbox" id="srtColorsCheck" checked> <span data-i18n="dlSrtColors">Con colores por tono en el pinyin</span>
+        </label>
+        <div class="dl-srt-grid">
+          <a class="btn btn-subtle btn-sm" data-srt-mode="completo" href="#" data-i18n="dlSrtFull">Completo (3 líneas)</a>
+          <a class="btn btn-subtle btn-sm" data-srt-mode="pinyin" href="#">中文 + Pinyin</a>
+          <a class="btn btn-subtle btn-sm" data-srt-mode="espanol" href="#" id="dlSrtTransLabel">中文 + Español</a>
+          <a class="btn btn-subtle btn-sm" data-srt-mode="hanzi" href="#" data-i18n="dlSrtHanzi">中文 solo</a>
+        </div>
+      </div>
+
+      <div class="modal-section">
+        <div class="section-mini-title" data-i18n="dlSecApkg">3. Tarjetas para Anki (.apkg)</div>
+        <div class="row-gap">
+          <select id="apkgLevelSelect" class="select-sm">
+            <option value="2" data-i18n="upToHsk2">Hasta HSK 2</option>
+            <option value="3" data-i18n="upToHsk3">Hasta HSK 3</option>
+            <option value="4" data-i18n="upToHsk4">Hasta HSK 4</option>
+            <option value="6" selected data-i18n="upToHsk6">Hasta HSK 6 (todas)</option>
+          </select>
+          <a id="dlApkgLink" class="btn btn-subtle btn-sm grow" href="#" data-i18n="dlApkgBtn">⬇ Descargar mazo Anki (.apkg)</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: TELE / STREMIO Y AJUSTES ==================== -->
+  <div class="modal-bg" id="tvModal" style="display:none;">
+    <div class="modal modal-lg">
+      <div class="row-between">
+        <h3 data-i18n="tvModalTitle">📺 Tele (Stremio) y ajustes</h3>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-modal="tvModal">✕</button>
+      </div>
+
+      <div class="modal-section">
+        <div class="section-mini-title" data-i18n="tvFolderTitle">Carpeta sincronizada en tu PC</div>
+        <p class="muted small"><span data-i18n="tvFolderPrefix">Todo video que guardes en</span> <code id="localFolderCode"></code> <span data-i18n="tvFolderSuffix">aparece solo acá y en YouTube 中文 de Stremio.</span></p>
+      </div>
+
+      <div class="modal-section">
+        <div class="section-mini-title" data-i18n="tvPlaylistTitle">Playlist de YouTube automática (opcional)</div>
+        <form id="playlistForm" class="row-gap">
+          <input id="playlistInput" type="url" data-i18n-placeholder="playlistPlaceholder" placeholder="Enlace de tu playlist pública u oculta">
+          <button type="submit" class="btn btn-subtle btn-sm" data-i18n="saveBtn">Guardar</button>
+        </form>
+      </div>
+
+      <div class="modal-section">
+        <div class="section-mini-title" data-i18n="tvAddonsTitle">Instalar addons en Stremio (una sola vez, con tu sesión iniciada)</div>
+        <div id="stremioAddonsList" class="addon-list"></div>
+      </div>
+
+      <div class="modal-section">
+        <div class="section-mini-title" data-i18n="tvPwaTitle">App en tu celular</div>
+        <p class="muted small" data-i18n="tvPwaDesc">En Chrome de Android tocá ⋮ → Agregar a la pantalla principal → Instalar. Después, desde YouTube, Compartir → Chino TV manda el video directo acá.</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="/app/app.js?v=4"></script>
+</body>
+</html>
