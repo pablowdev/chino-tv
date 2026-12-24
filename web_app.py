@@ -1339,6 +1339,82 @@ def handle_post(handler, srv, path):
         })
         return True
 
+    if path == "/api/web/sync":
+        raw_items = body.get("videos")
+        if not isinstance(raw_items, list):
+            raw_items = []
+        auto_download = bool(body.get("auto_download", True))
+        quality = str(body.get("quality") or "Full HD 1080p (MP4 - Recomendado)")
+        db = srv.yt_db()
+        dl_st = downloader_status()
+        dl_active_ids = set()
+        if dl_st.get("available"):
+            cur = dl_st.get("current") or {}
+            if cur.get("url"):
+                dl_active_ids.update(srv.yt_parse_ids(str(cur.get("url"))))
+            for q in dl_st.get("queue") or []:
+                if isinstance(q, dict) and q.get("url"):
+                    dl_active_ids.update(srv.yt_parse_ids(str(q.get("url"))))
+
+        already_on_pc = []
+        queued_on_pc = []
+        seen_req = set()
+        use_dl = bool(downloader_base_url())
+
+        for item in raw_items[:50]:
+            vid = ""
+            url = ""
+            if isinstance(item, dict):
+                vid = str(item.get("id") or "").strip()
+                url = str(item.get("url") or "").strip()
+            elif isinstance(item, str):
+                s = item.strip()
+                if srv.YT_ID.match(s):
+                    vid = s
+                else:
+                    url = s
+            if not vid and url:
+                parsed_ids = srv.yt_parse_ids(url)
+                vid = parsed_ids[0] if parsed_ids else ""
+            if not vid or not srv.YT_ID.match(vid) or vid in seen_req:
+                continue
+            seen_req.add(vid)
+
+            existing = db.get(vid)
+            if (existing and not existing.get("borrado")) or (vid in dl_active_ids):
+                already_on_pc.append(vid)
+                continue
+
+            if not auto_download or len(queued_on_pc) >= 10:
+                continue
+
+            yt_url = f"https://www.youtube.com/watch?v={vid}"
+            if use_dl:
+                res = downloader_post("/api/download", {
+                    "url": yt_url,
+                    "output_dir": srv.local_folder(),
+                    "quality": quality,
+                    "no_playlist": True,
+                    "sub_es": True,
+                    "sub_en": True,
+                    "sub_zh": True,
+                    "sub_auto": True,
+                })
+                if res is not None and 200 <= res[0] < 300:
+                    queued_on_pc.append(vid)
+                    dl_active_ids.add(vid)
+                    continue
+            if srv.yt_add(vid, origen="android"):
+                queued_on_pc.append(vid)
+
+        handler.send_json({
+            "ok": True,
+            "queued_on_pc": queued_on_pc,
+            "already_on_pc": already_on_pc,
+            "overview": overview_data(srv, handler.base(), is_remote=is_remote_request(handler)),
+        })
+        return True
+
     if path == "/api/web/downloader/cancel":
         res = downloader_post("/api/cancel")
         if res is None:

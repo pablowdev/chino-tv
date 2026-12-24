@@ -1,0 +1,85 @@
+/* Ajustes especificos de la app nativa de Android */
+.pill-btn {
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-family: inherit;
+}
+
+.extract-box {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.login-prompt-box {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: rgba(229, 72, 77, 0.12);
+  border: 1px solid rgba(229, 72, 77, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.login-prompt-box p {
+  margin: 0;
+  color: #f3f6fc;
+}
+
+.yt-player-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+}
+
+.yt-player-wrap iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.video-shell:fullscreen .yt-player-wrap {
+  height: 100%;
+  aspect-ratio: auto;
+}
+
+.pc-form {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.pc-form input[type="url"],
+.pc-form input[type="password"] {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.92rem;
+}
+
+.video-overlay-subs {
+  pointer-events: none;
+}
+
+.video-overlay-subs .sub-zh.clickable {
+  pointer-events: auto;
+}
+
+@media (max-width: 600px) {
+  .container {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .hero-card {
+    padding: 14px;
+  }
+}

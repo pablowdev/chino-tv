@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0b0f17">
   <title>Chino TV · Aprendé mandarín mirando tus videos</title>
   <meta name="description" content="Subtítulos triples (中文 simplificado + Pinyin con colores + Español o Inglés), diccionario HSK al tocar y tarjetas Anki. Gratis para Windows, celular y TV.">
-  <link rel="stylesheet" href="styles.css?v=261">
+  <link rel="stylesheet" href="styles.css?v=270">
 </head>
 <body>
   <header class="nav">
@@ -43,12 +43,12 @@
             <a class="btn btn-primary btn-lg" id="downloadBtn" href="https://github.com/pablowdev/chino-tv/releases/latest/download/Chino-TV-Setup.exe">
               ⬇ <span data-i18n="dlBtn">Descargar para Windows</span>
             </a>
-            <a class="btn btn-ghost btn-lg" href="#pasos" data-i18n="seeSteps">
-              Cómo funciona
+            <a class="btn btn-ghost btn-lg" id="downloadAndroidBtn" href="https://github.com/pablowdev/chino-tv/releases/latest/download/Chino-TV.apk">
+              ⬇ <span data-i18n="dlAndroidBtn">Descargar para Android</span>
             </a>
           </div>
           <p class="tiny muted" data-i18n="winNote">
-            Para Windows 10 y 11 · 100% gratis
+            Para Windows 10/11 y Android · 100% gratis
           </p>
         </div>
 
@@ -104,18 +104,18 @@
         <div class="steps-grid">
           <article class="step-card">
             <div class="step-num">1</div>
-            <h3 data-i18n="s1Title">Instalá en tu PC</h3>
-            <p class="muted" data-i18n="s1Desc">Descargá Chino TV y abrí el instalador. En unos minutos queda listo el ícono en tu Escritorio.</p>
+            <h3 data-i18n="s1Title">Instalá en tu PC o Android</h3>
+            <p class="muted" data-i18n="s1Desc">Descargá Chino TV para Windows o instalá la app en tu celular Android. En pocos minutos queda listo.</p>
           </article>
           <article class="step-card">
             <div class="step-num">2</div>
-            <h3 data-i18n="s2Title">Conectá tu celular</h3>
-            <p class="muted" data-i18n="s2Desc">Abrí Chino TV en tu PC, activá el acceso desde el celular y escaneá el código QR.</p>
+            <h3 data-i18n="s2Title">Agregá cualquier video</h3>
+            <p class="muted" data-i18n="s2Desc">Pegá un enlace de YouTube o tocá Compartir → Chino TV. Si usás PC y celular, sincronizalos en un toque con el código QR.</p>
           </article>
           <article class="step-card">
             <div class="step-num">3</div>
             <h3 data-i18n="s3Title">Mirá y estudiá donde quieras</h3>
-            <p class="muted" data-i18n="s3Desc">Pegá cualquier enlace de YouTube para verlo con los 3 subtítulos, repasá tarjetas de vocabulario o conectá Stremio en tu TV.</p>
+            <p class="muted" data-i18n="s3Desc">Estudiá con los 3 subtítulos sincronizados, diccionario HSK al tocar, tarjetas de repaso, modo sin conexión o Stremio en tu TV.</p>
           </article>
         </div>
       </div>
@@ -171,6 +171,10 @@
           <p class="muted" data-i18n="a4">Sí, mientras mirás online. Si querés estudiar sin conexión, podés descargar el video, los subtítulos y las tarjetas directamente al celular.</p>
         </details>
         <details class="faq-item">
+          <summary data-i18n="q6">¿Puedo usar Chino TV solo en Android sin computadora?</summary>
+          <p class="muted" data-i18n="a6">Sí. Instalás la app de Android, pegás cualquier enlace de YouTube y trae los subtítulos triples, el diccionario HSK y las tarjetas directo en tu teléfono. Si además tenés Chino TV en tu PC, se sincronizan entre sí escaneando el código QR.</p>
+        </details>
+        <details class="faq-item">
           <summary data-i18n="q5">¿Qué hago si Windows muestra un aviso al abrir el instalador?</summary>
           <p class="muted" data-i18n="a5">Como es un proyecto gratuito e independiente, Windows puede mostrar un aviso la primera vez. Tocá «Más información» y luego «Ejecutar de todas formas».</p>
         </details>
@@ -191,6 +195,6 @@
     </div>
   </footer>
 
-  <script src="app.js?v=261"></script>
+  <script src="app.js?v=270"></script>
 </body>
 </html>

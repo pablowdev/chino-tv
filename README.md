@@ -4,6 +4,7 @@ Aprendé chino mandarín simplificado mirando cualquier video de YouTube, pelíc
 
 - **Sitio web:** https://pablowdev.github.io/chino-tv/
 - **Descargar para Windows 10/11 (gratis):** https://github.com/pablowdev/chino-tv/releases/latest/download/Chino-TV-Setup.exe
+- **Descargar para Android (gratis):** https://github.com/pablowdev/chino-tv/releases/latest/download/Chino-TV.apk
 
 ## Qué incluye
 - **Subtítulos triples sincronizados:** chino simplificado, pinyin con colores por tono y traducción en Español o Inglés (interfaz completa en `ES | EN`), debajo o sobre el video, con 4 niveles de dificultad.
