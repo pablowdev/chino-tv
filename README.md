@@ -1,21 +1,20 @@
 # Chino TV · 中文 · Pinyin · Español / English
 
-Aprendé chino mandarín simplificado mirando cualquier video de YouTube, películas o series con **subtítulos triples** (`中文` + pinyin con colores por tono estilo Pleco + Español o Inglés), desglose de palabras HSK al tocar y tarjetas para Anki (`.apkg`).
+Aprendé chino mandarín simplificado mirando cualquier video de YouTube, películas o series con **subtítulos triples** (`中文` + pinyin con colores por tono + Español o Inglés), diccionario HSK al tocar y tarjetas para Anki.
 
-- **Sitio web y guía en 3 pasos:** https://pablowdev.github.io/chino-tv/
-- **Descarga directa — Instalador único para Windows 10/11 (gratis):** https://github.com/pablowdev/chino-tv/releases/latest/download/Chino-TV-Setup.exe
+- **Sitio web:** https://pablowdev.github.io/chino-tv/
+- **Descargar para Windows 10/11 (gratis):** https://github.com/pablowdev/chino-tv/releases/latest/download/Chino-TV-Setup.exe
 
 ## Qué incluye
-- **Instalador simple de 1 clic (`Chino-TV-Setup.exe`):** un solo archivo, sin descomprimir ZIPs ni abrir consolas. Configura todo automáticamente en tu usuario y crea el ícono **Chino TV** en tu Escritorio y Menú Inicio.
-- **Chino TV Web (PC y celular):** pegá cualquier enlace de YouTube, miralo con los 3 subtítulos (debajo o sobre el video, arriba o abajo), cambiá entre 4 modos de dificultad y entre interfaz/subtítulos en **Español** e **Inglés (`ES | EN`)**, tocá cualquier frase para desglosar cada palabra con nivel HSK, y descargá `.mp4`, `.srt` o mazos `.apkg` para Anki / AnkiDroid.
-- **Acceso remoto sin Tailscale:** el Panel de Control incluye acceso HTTPS con Cloudflare Quick Tunnel (sin cuentas) protegido con tu clave personal y código QR para abrir desde el celular con 4G/5G o cualquier Wi-Fi.
-- **Compatible con TV (Stremio):** conectá los 4 modos de subtítulos y tu fila `YouTube 中文` en Stremio con un clic.
-- **100% en tu propia PC:** costo $0, sin servidores de terceros; tu conexión, tus videos y tu cuenta de navegador quedan siempre en tu equipo.
+- **Subtítulos triples sincronizados:** chino simplificado, pinyin con colores por tono y traducción en Español o Inglés (interfaz completa en `ES | EN`), debajo o sobre el video, con 4 niveles de dificultad.
+- **Videos de YouTube en HD:** pegá cualquier enlace desde tu celular o PC; si no trae subtítulos en chino, los genera automáticamente a partir del audio.
+- **Diccionario HSK y tarjetas Anki:** tocá cualquier frase para ver cada palabra con su nivel HSK, repasá tarjetas directo en la app o exportalas a Anki (`.apkg`).
+- **Acceso desde tu celular y TV:** escaneá el código QR desde tu celular (protegido con tu clave personal) o conectá Stremio en tu TV.
 
-## Instalación rápida en Windows (sin descomprimir nada)
-1. Descargá y abrí **`Chino-TV-Setup.exe`** (si Windows muestra SmartScreen la primera vez: *Más información → Ejecutar de todas formas*).
+## Instalación en Windows
+1. Descargá y abrí **`Chino-TV-Setup.exe`**.
 2. Tocá **«Instalar Chino TV»** y esperá a que termine.
-3. Abrí **`Chino TV`** desde tu Escritorio, tocá **«Activar acceso remoto»** y escaneá el QR con tu celular.
+3. Abrí **`Chino TV`** desde tu Escritorio y escaneá el código QR desde tu celular.
 
 ## Créditos y licencias
 - Vocabulario HSK: `complete-hsk-vocabulary` (licencia MIT).

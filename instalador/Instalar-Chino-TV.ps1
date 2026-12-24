@@ -89,10 +89,10 @@ function Ensure-WingetPkg($Id, $ExeName, $Label, [switch]$PreferUserScope) {
 
 $HasWinget = [bool](Get-Command winget -ErrorAction SilentlyContinue)
 
-Emit-Step 20 "Verificando Python 3.13..."
+Emit-Step 20 "Preparando componentes (1/5)..."
 if (-not (Find-PythonExe)) {
     if (-not $HasWinget) {
-        Write-Output "[!] No encontré Python ni winget. Actualizá App Installer en Microsoft Store o instalá Python 3.13 y volvé a abrir Chino-TV-Setup.exe."
+        Write-Output "[!] Necesitás actualizar Windows App Installer desde Microsoft Store para completar la instalación automática."
         exit 1
     }
     Ensure-WingetPkg "Python.Python.3.13" "python" "Python 3.13" -PreferUserScope
@@ -100,61 +100,58 @@ if (-not (Find-PythonExe)) {
     Write-Output "[OK] Python ya está instalado."
 }
 
-Emit-Step 30 "Verificando descargador de videos (yt-dlp)..."
+Emit-Step 32 "Preparando componentes de video (2/5)..."
 if ($HasWinget) { Ensure-WingetPkg "yt-dlp.yt-dlp" "yt-dlp" "yt-dlp" }
 
-Emit-Step 40 "Verificando procesador de video (FFmpeg)..."
+Emit-Step 44 "Preparando procesador multimedia (3/5)..."
 if ($HasWinget) { Ensure-WingetPkg "Gyan.FFmpeg" "ffmpeg" "FFmpeg" }
-
-Emit-Step 50 "Verificando motor auxiliar (Deno)..."
 if ($HasWinget) { Ensure-WingetPkg "DenoLand.Deno" "deno" "Deno" }
 
-# Cloudflare Tunnel portable (sin permisos de administrador)
-Emit-Step 58 "Configurando acceso remoto sin Tailscale..."
+# Componente de acceso remoto (portable)
+Emit-Step 58 "Preparando acceso desde el celular (4/5)..."
 $CfDir = Join-Path $RootDir "herramientas"
 $CfExe = Join-Path $CfDir "cloudflared.exe"
 if ((Get-Command "cloudflared" -ErrorAction SilentlyContinue) -or (Test-Path $CfExe)) {
-    Write-Output "[OK] Cloudflare Tunnel (sin Tailscale) ya está listo."
+    Write-Output "[OK] Componente de acceso remoto listo."
 } else {
-    Write-Output "[..] Descargando Cloudflare Tunnel oficial (portable, sin admin)..."
+    Write-Output "[..] Descargando componente de acceso remoto..."
     New-Item -ItemType Directory -Force -Path $CfDir | Out-Null
     try {
         Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -OutFile $CfExe
-        Write-Output "[OK] Cloudflare Tunnel listo."
+        Write-Output "[OK] Componente de acceso remoto listo."
     } catch {
-        Write-Output "[!] No pude bajar cloudflared automáticamente: $_"
+        Write-Output "[!] No pude descargar el componente de acceso remoto: $_"
     }
 }
 
 $PythonExe = Find-PythonExe
 if (-not $PythonExe) {
-    Write-Output "[!] Instalé Python recién pero Windows todavía no actualizó la ruta. Cerrá y volvé a abrir Chino-TV-Setup.exe."
+    Write-Output "[!] Cerrá y volvé a abrir el instalador de Chino TV para finalizar la configuración."
     exit 1
 }
 
 # Crear entorno virtual e instalar dependencias Python
-Emit-Step 66 "Preparando entorno interno de Chino TV..."
+Emit-Step 68 "Instalando Chino TV (puede tardar unos minutos la primera vez)..."
 $VenvDir = Join-Path $RootDir "venv"
 $VenvPy = Join-Path $VenvDir "Scripts\python.exe"
 if (-not (Test-Path $VenvPy)) {
-    Write-Output "[..] Creando entorno Python local (venv)..."
+    Write-Output "[..] Creando entorno Python local..."
     & $PythonExe -m venv $VenvDir
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $VenvPy)) {
-        Write-Output "[!] No pude crear el entorno Python en $VenvDir."
+        Write-Output "[!] No pude preparar el entorno en $VenvDir."
         exit 1
     }
 }
 
-Emit-Step 74 "Instalando librerías de Chino TV (2–3 min la primera vez)..."
 & $VenvPy -m pip install --upgrade pip --quiet --disable-pip-version-check
 & $VenvPy -m pip install --disable-pip-version-check -r (Join-Path $RootDir "requirements.txt")
 if ($LASTEXITCODE -ne 0) {
-    Write-Output "[!] Falló la instalación de librerías Python. Revisá tu conexión a internet e intentá de nuevo."
+    Write-Output "[!] Hubo un error descargando los componentes. Revisá tu conexión a internet e intentá de nuevo."
     exit 1
 }
 
 # Descargar modelos locales gratuitos de Argos Translate (zh->en y en->es) sin dependencias pesadas
-Emit-Step 86 "Descargando traductores locales gratuitos (chino ↔ español)..."
+Emit-Step 86 "Descargando diccionarios y traductores (5/5)..."
 $ArgosScript = @'
 import json, os, urllib.request, zipfile, tempfile
 from pathlib import Path
@@ -204,7 +201,7 @@ for src, dst in needed:
 & $VenvPy -c $ArgosScript
 
 # Crear accesos directos en Escritorio y Menu Inicio (apuntan directo a pythonw para no mostrar consola negra)
-Emit-Step 95 "Creando accesos directos en Escritorio y Menú Inicio..."
+Emit-Step 95 "Creando accesos directos..."
 $VenvPyw = Join-Path $RootDir "venv\Scripts\pythonw.exe"
 $PanelPy = Join-Path $RootDir "panel_control.py"
 $BatPath = Join-Path $RootDir "Chino-TV.bat"

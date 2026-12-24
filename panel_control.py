@@ -4,8 +4,7 @@ Chino TV — Panel de Control único para Windows.
 Centraliza todo en una ventana simple (sin consola negra):
 - Estado en vivo del servidor Web/Stremio (127.0.0.1:7010) y del descargador HD local (127.0.0.1:8766).
 - Configuración rápida: navegador para sesión de YouTube, carpeta de videos y clave personal de acceso.
-- Código QR y enlace para abrir en el celular (Tailscale si existe, o túnel HTTPS gratis con cloudflared
-  sin Tailscale cuando el usuario decide activarlo).
+- Código QR y enlace para abrir en el celular (red privada si existe, o túnel HTTPS opcional).
 """
 import ctypes
 import json
@@ -227,7 +226,7 @@ def draw_qr_on_canvas(canvas: tk.Canvas, url: str, pad: int = 14) -> None:
 class ChinoTVPanel:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
-        self.root.title("Chino TV — Panel de Control")
+        self.root.title("Chino TV")
         self.root.geometry("880x580")
         self.root.minsize(820, 540)
         self.root.configure(bg=BG)
@@ -275,14 +274,14 @@ class ChinoTVPanel:
         brand.pack(side=tk.LEFT)
         badge = tk.Label(brand, text="中", bg=ACCENT, fg="#ffffff", font=("Microsoft YaHei", 13, "bold"), width=3, pady=3)
         badge.pack(side=tk.LEFT, padx=(0, 10))
-        tk.Label(brand, text="Chino TV — Panel de Control", bg=BG, fg=TEXT, font=("Segoe UI", 13, "bold")).pack(side=tk.LEFT)
+        tk.Label(brand, text="Chino TV", bg=BG, fg=TEXT, font=("Segoe UI", 13, "bold")).pack(side=tk.LEFT)
 
         pills = tk.Frame(wrap, bg=BG)
         pills.pack(fill=tk.X, pady=(0, 14))
 
-        self.pill_web = self._make_pill(pills, "● Web y Stremio: revisando...")
+        self.pill_web = self._make_pill(pills, "● Chino TV: iniciando...")
         self.pill_dl = self._make_pill(pills, "● Descargador HD: revisando...")
-        self.pill_tunnel = self._make_pill(pills, "● Acceso remoto: apagado")
+        self.pill_tunnel = self._make_pill(pills, "● Celular: apagado")
 
         # Two-column body
         body = tk.Frame(wrap, bg=BG)
@@ -295,10 +294,10 @@ class ChinoTVPanel:
         left = tk.Frame(body, bg=CARD, highlightbackground=BORDER, highlightthickness=1, padx=16, pady=14)
         left.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
 
-        tk.Label(left, text="Configuración rápida", bg=CARD, fg=TEXT, font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(0, 10))
+        tk.Label(left, text="Configuración", bg=CARD, fg=TEXT, font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(0, 10))
 
         # YouTube browser session
-        tk.Label(left, text="Sesión de YouTube (en esta PC)", bg=CARD, fg=MUTED, font=("Segoe UI", 9)).pack(anchor="w")
+        tk.Label(left, text="Navegador para YouTube", bg=CARD, fg=MUTED, font=("Segoe UI", 9)).pack(anchor="w")
         cb = ttk.Combobox(left, textvariable=self.cookie_var, values=COOKIE_LABELS, state="readonly")
         cb.pack(fill=tk.X, pady=(3, 10))
         cb.bind("<<ComboboxSelected>>", lambda _e: self._save_cookie_mode())
@@ -336,7 +335,7 @@ class ChinoTVPanel:
         svc_row.pack(fill=tk.X, pady=(0, 8))
         self.dl_btn = self._btn(svc_row, "Prender descargador HD", self._toggle_downloader, bg=CARD_2)
         self.dl_btn.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 6))
-        self.web_btn = self._btn(svc_row, "Iniciar servidor web", self._start_addon_if_needed, bg=CARD_2)
+        self.web_btn = self._btn(svc_row, "Iniciar Chino TV", self._start_addon_if_needed, bg=CARD_2)
         self.web_btn.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
         self._btn(left, "Abrir Chino TV en esta PC", self._open_local_web, bg=ACCENT, fg="#ffffff", bold=True, pady=8).pack(fill=tk.X, pady=(4, 6))
@@ -346,7 +345,7 @@ class ChinoTVPanel:
         right = tk.Frame(body, bg=CARD, highlightbackground=BORDER, highlightthickness=1, padx=16, pady=14)
         right.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
 
-        tk.Label(right, text="Abrir en tu celular desde cualquier lado", bg=CARD, fg=TEXT, font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(0, 10))
+        tk.Label(right, text="Abrir en tu celular", bg=CARD, fg=TEXT, font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(0, 10))
 
         qr_frame = tk.Frame(right, bg="#ffffff", padx=4, pady=4)
         qr_frame.pack(pady=(2, 8))
@@ -365,7 +364,7 @@ class ChinoTVPanel:
 
         self.tunnel_btn = self._btn(
             right,
-            "🌐 Activar acceso remoto (sin Tailscale)",
+            "📱 Activar acceso desde el celular",
             self._toggle_tunnel,
             bg="#1f3b5c",
             fg="#ffffff",
@@ -376,7 +375,7 @@ class ChinoTVPanel:
 
         tk.Label(
             right,
-            text="Tu cuenta de Google y tus videos quedan siempre en tu propia PC.",
+            text="Tus videos y tu clave quedan siempre en tu propia PC.",
             bg=CARD, fg=MUTED, font=("Segoe UI", 8), wraplength=360, justify="center",
         ).pack(side=tk.BOTTOM, pady=(6, 0))
 
@@ -458,8 +457,8 @@ class ChinoTVPanel:
         if not want and self.tunnel_proc and self.tunnel_proc.poll() is None:
             self.sec_active_var.set(True)
             messagebox.showwarning(
-                "Acceso remoto activo",
-                "Mientras el acceso remoto HTTPS esté prendido, la clave personal debe quedar activa por seguridad.",
+                "Acceso activo",
+                "Mientras el acceso desde el celular esté prendido, la clave personal queda activa para proteger tu biblioteca.",
             )
             return
         seg = (read_config().get("seguridad") or {})
@@ -475,7 +474,7 @@ class ChinoTVPanel:
 
     def _start_addon_if_needed(self) -> None:
         if is_port_open(ADDON_PORT):
-            messagebox.showinfo("Chino TV", "El servidor web y de Stremio ya está andando.")
+            messagebox.showinfo("Chino TV", "Chino TV ya está andando.")
             return
         py = find_python_for_addon()
         server_py = HERE / "server.py"
@@ -522,14 +521,11 @@ class ChinoTVPanel:
 
         cf = find_cloudflared()
         if not cf:
-            if messagebox.askyesno(
-                "Falta cloudflared",
-                "Para el acceso remoto sin Tailscale necesitás instalar Cloudflare Tunnel (gratis).\n\n"
-                "Comando en PowerShell:\n  winget install Cloudflare.cloudflared\n\n"
-                "¿Querés copiar ese comando al portapapeles?",
-            ):
-                self.root.clipboard_clear()
-                self.root.clipboard_append("winget install Cloudflare.cloudflared")
+            messagebox.showwarning(
+                "Componente faltante",
+                "Falta un componente necesario para el acceso desde el celular.\n\n"
+                "Volvé a ejecutar el instalador de Chino TV para repararlo automáticamente.",
+            )
             return
 
         # Seguridad obligatoria antes de abrir a internet
@@ -551,7 +547,7 @@ class ChinoTVPanel:
         if not is_port_open(ADDON_PORT):
             self._start_addon_if_needed()
 
-        self.tunnel_btn.configure(text="Conectando túnel HTTPS...", state=tk.DISABLED)
+        self.tunnel_btn.configure(text="Conectando...", state=tk.DISABLED)
         cmd = [cf, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{ADDON_PORT}"]
         self.tunnel_proc = subprocess.Popen(
             cmd,
@@ -581,10 +577,10 @@ class ChinoTVPanel:
 
     def _active_base_url(self) -> tuple[str, str]:
         if self.tunnel_url:
-            return self.tunnel_url, "Túnel HTTPS activo sin Tailscale · escaneá desde tu celu (4G/5G o Wi-Fi)"
+            return self.tunnel_url, "Listo · escaneá el código QR desde tu celular"
         if self.tailscale_url:
-            return self.tailscale_url, "Conectado por Tailscale · escaneá desde tu celular"
-        return f"http://127.0.0.1:{ADDON_PORT}", "Solo en esta PC · activá 'Acceso remoto' para abrir en tu celular sin Tailscale"
+            return self.tailscale_url, "Listo · escaneá el código QR desde tu celular"
+        return f"http://127.0.0.1:{ADDON_PORT}", "Solo en esta PC · activá el botón de abajo para abrir en tu celular"
 
     def _update_qr_and_url(self) -> None:
         base, caption = self._active_base_url()
@@ -597,40 +593,38 @@ class ChinoTVPanel:
 
         tunnel_running = bool(self.tunnel_proc and self.tunnel_proc.poll() is None)
         if tunnel_running and self.tunnel_url:
-            self.tunnel_btn.configure(text="Detener acceso remoto HTTPS", state=tk.NORMAL, bg="#7f1d1d")
+            self.tunnel_btn.configure(text="Desactivar acceso desde el celular", state=tk.NORMAL, bg="#7f1d1d")
         elif tunnel_running:
-            self.tunnel_btn.configure(text="Conectando túnel HTTPS...", state=tk.DISABLED, bg="#1f3b5c")
+            self.tunnel_btn.configure(text="Conectando...", state=tk.DISABLED, bg="#1f3b5c")
         else:
-            self.tunnel_btn.configure(text="🌐 Activar acceso remoto (sin Tailscale)", state=tk.NORMAL, bg="#1f3b5c")
+            self.tunnel_btn.configure(text="📱 Activar acceso desde el celular", state=tk.NORMAL, bg="#1f3b5c")
 
     def _poll_status(self) -> None:
         addon_info = probe_http_json(f"http://127.0.0.1:{ADDON_PORT}/estado")
         if addon_info:
-            ver = addon_info.get("version", "")
-            self.pill_web.configure(text=f"● Web y Stremio v{ver} activos", fg="#7ee787")
-            self.web_btn.configure(text="Web activa", state=tk.DISABLED)
+            self.pill_web.configure(text="● Chino TV activo", fg="#7ee787")
+            self.web_btn.configure(text="Chino TV activo", state=tk.DISABLED)
         else:
-            self.pill_web.configure(text="● Web y Stremio: apagado", fg=AMBER)
-            self.web_btn.configure(text="Iniciar servidor web", state=tk.NORMAL)
+            self.pill_web.configure(text="● Chino TV: apagado", fg=AMBER)
+            self.web_btn.configure(text="Iniciar Chino TV", state=tk.NORMAL)
 
         dl_up = is_port_open(DL_PORT) or is_port_open(8765)
         if dl_up:
-            port_used = DL_PORT if is_port_open(DL_PORT) else 8765
-            self.pill_dl.configure(text=f"● Descargador HD activo (:{port_used})", fg="#7ee787")
+            self.pill_dl.configure(text="● Descargador HD activo", fg="#7ee787")
             if self.dl_proc and self.dl_proc.poll() is None:
                 self.dl_btn.configure(text="Detener descargador HD", state=tk.NORMAL)
             else:
-                self.dl_btn.configure(text="Descargador ya activo", state=tk.DISABLED)
+                self.dl_btn.configure(text="Descargador activo", state=tk.DISABLED)
         else:
             self.pill_dl.configure(text="● Descargador HD: apagado", fg=AMBER)
             self.dl_btn.configure(text="Prender descargador HD", state=tk.NORMAL)
 
         if self.tunnel_url and self.tunnel_proc and self.tunnel_proc.poll() is None:
-            self.pill_tunnel.configure(text="● Acceso remoto HTTPS activo", fg="#7ee787")
+            self.pill_tunnel.configure(text="● Celular: conectado", fg="#7ee787")
         elif self.tailscale_url:
-            self.pill_tunnel.configure(text="● Tailscale disponible", fg=BLUE)
+            self.pill_tunnel.configure(text="● Celular: listo", fg=BLUE)
         else:
-            self.pill_tunnel.configure(text="● Acceso remoto: apagado", fg=MUTED)
+            self.pill_tunnel.configure(text="● Celular: apagado", fg=MUTED)
 
         self._update_qr_and_url()
         self.root.after(2000, self._poll_status)
@@ -661,7 +655,7 @@ class ChinoTVPanel:
         tk.Label(win, text="📺 Conectar Stremio en tu TV", bg=BG, fg=TEXT, font=("Segoe UI", 12, "bold")).pack(pady=(14, 6))
         tk.Label(
             win,
-            text="Abrí este enlace en el celular (con tu sesión de Stremio iniciada) o escaneá el QR para instalar los addons en un toque:",
+            text="Abrí este enlace en el celular (con tu sesión de Stremio iniciada) o escaneá el QR para conectar Chino TV con tu tele:",
             bg=BG, fg=MUTED, font=("Segoe UI", 9), wraplength=410, justify="center",
         ).pack(pady=(0, 10))
         qrf = tk.Frame(win, bg="#ffffff", padx=4, pady=4)

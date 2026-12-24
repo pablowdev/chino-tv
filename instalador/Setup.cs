@@ -20,8 +20,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Chino TV Installer")]
 [assembly: AssemblyProduct("Chino TV")]
 [assembly: AssemblyDescription("Instalador oficial de Chino TV para Windows")]
-[assembly: AssemblyVersion("2.5.2.0")]
-[assembly: AssemblyFileVersion("2.5.2.0")]
+[assembly: AssemblyVersion("2.5.3.0")]
+[assembly: AssemblyFileVersion("2.5.3.0")]
 
 namespace ChinoTVSetup
 {
@@ -126,7 +126,7 @@ namespace ChinoTVSetup
     internal static class PayloadExtractor
     {
         public const string ResourceName = "ChinoTV.payload.zip";
-        public const string AppVersion = "2.5.2";
+        public const string AppVersion = "2.5.3";
 
         public static string DefaultInstallDir
         {
@@ -597,16 +597,16 @@ namespace ChinoTVSetup
             {
                 Text = "Instalador de Chino TV";
                 _lblSubtitle.Text = "中文 · Pinyin · Español / English   ·   v" + PayloadExtractor.AppVersion;
-                _lblBullet1.Text = "✓  Un solo clic: no tenés que descomprimir nada ni abrir consolas.";
-                _lblBullet2.Text = "✓  Configura video HD, acceso remoto sin Tailscale y traductores locales.";
+                _lblBullet1.Text = "✓  Instalación automática en un clic.";
+                _lblBullet2.Text = "✓  Prepara el reproductor, los subtítulos triples y el acceso desde el celular.";
                 _lblBullet3.Text = "✓  Crea el ícono «Chino TV» en tu Escritorio y en el Menú Inicio.";
                 _lblUpdateHint.Text = _alreadyInstalled
-                    ? "Ya tenés Chino TV instalado: se actualizará sin borrar tus videos ni tu clave."
-                    : "Se instala en tu usuario (sin pedir permisos de administrador).";
+                    ? "Ya tenés Chino TV instalado: se actualizará manteniendo tus videos y ajustes."
+                    : "Tus videos y tu configuración quedan siempre en tu propia PC.";
 
                 if (!_installing && !_finished)
                 {
-                    _lblStatus.Text = "Listo para instalar en tu PC (la primera vez tarda unos 2–3 minutos).";
+                    _lblStatus.Text = "Listo para instalar (la primera vez tarda unos minutos).";
                     _btnPrimary.Text = _alreadyInstalled ? "Actualizar Chino TV" : "Instalar Chino TV";
                     _btnSecondary.Text = "Cancelar";
                 }
@@ -621,16 +621,16 @@ namespace ChinoTVSetup
             {
                 Text = "Chino TV Installer";
                 _lblSubtitle.Text = "中文 · Pinyin · English / Español   ·   v" + PayloadExtractor.AppVersion;
-                _lblBullet1.Text = "✓  One-click setup: nothing to unzip and no terminal commands.";
-                _lblBullet2.Text = "✓  Sets up HD downloads, remote access (no Tailscale) & offline translators.";
+                _lblBullet1.Text = "✓  Automatic one-click installation.";
+                _lblBullet2.Text = "✓  Sets up the player, triple subtitles, and phone access.";
                 _lblBullet3.Text = "✓  Adds the «Chino TV» icon to your Desktop and Start Menu.";
                 _lblUpdateHint.Text = _alreadyInstalled
                     ? "Chino TV is already installed: your videos and settings will be preserved."
-                    : "Installs in your user profile (no admin privileges required).";
+                    : "Your videos and settings always stay on your own PC.";
 
                 if (!_installing && !_finished)
                 {
-                    _lblStatus.Text = "Ready to install on your PC (first install takes about 2–3 minutes).";
+                    _lblStatus.Text = "Ready to install (first setup takes a few minutes).";
                     _btnPrimary.Text = _alreadyInstalled ? "Update Chino TV" : "Install Chino TV";
                     _btnSecondary.Text = "Cancel";
                 }
