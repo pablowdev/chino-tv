@@ -131,18 +131,20 @@
       upToHsk4: "Hasta HSK 4",
       upToHsk6: "Hasta HSK 6 (todas)",
       dlApkgBtn: "⬇ Descargar mazo Anki (.apkg)",
-      tvModalTitle: "📺 Tele (Stremio) y ajustes",
+      tvModalTitle: "📺 Conectar con Stremio (TV)",
+      tvSimpleSteps: "Abrí Stremio con tu cuenta iniciada (la misma de tu tele) y tocá el botón de abajo. Agrega los subtítulos triples y tu fila «Chino TV» en un solo paso.",
+      tvPrimaryBtn: "📺 Instalar Chino TV en Stremio",
+      tvAlreadyNote: "Si ya instalaste los subtítulos antes, no hace falta volver a instalarlos.",
+      tvMoreAddons: "Más opciones de Stremio (modos sin pinyin, solo chino o solo videos)",
+      tvLibSettings: "Ajustes de tu biblioteca (carpeta y playlist automática)",
       tvFolderTitle: "Carpeta sincronizada en tu PC",
       tvFolderPrefix: "Todo video que guardes en",
-      tvFolderSuffix: "aparece solo acá y en YouTube 中文 de Stremio.",
+      tvFolderSuffix: "aparece solo acá y en Chino TV de Stremio.",
       tvPlaylistTitle: "Playlist de YouTube automática (opcional)",
       playlistPlaceholder: "Enlace de tu playlist pública u oculta",
       saveBtn: "Guardar",
       playlistSaved: "Playlist guardada",
-      tvAddonsTitle: "Conectar con Stremio (una sola vez, con tu sesión iniciada)",
       installBtn: "Instalar",
-      tvPwaTitle: "App en tu celular",
-      tvPwaDesc: "En Chrome de Android tocá ⋮ → Agregar a la pantalla principal → Instalar. Después, desde YouTube, Compartir → Chino TV manda el video directo acá.",
       pastedToast: "Enlace pegado",
       pasteManualToast: "Mantené presionado y tocá Pegar",
       pasteFirstToast: "Pegá un enlace de YouTube primero",
@@ -287,18 +289,20 @@
       upToHsk4: "Up to HSK 4",
       upToHsk6: "Up to HSK 6 (all)",
       dlApkgBtn: "⬇ Download Anki deck (.apkg)",
-      tvModalTitle: "📺 TV (Stremio) & settings",
+      tvModalTitle: "📺 Connect with Stremio (TV)",
+      tvSimpleSteps: "Open Stremio signed into your account (same one as your TV) and click below. It adds triple subtitles and your “Chino TV” video row in one step.",
+      tvPrimaryBtn: "📺 Install Chino TV in Stremio",
+      tvAlreadyNote: "If you already installed Chino TV subtitles before, you don't need to install them again.",
+      tvMoreAddons: "More Stremio options (no-pinyin, Chinese-only, or videos-only)",
+      tvLibSettings: "Library settings (folder & auto playlist)",
       tvFolderTitle: "Synced folder on your PC",
       tvFolderPrefix: "Any video you place in",
-      tvFolderSuffix: "appears automatically here and in YouTube 中文 on Stremio.",
+      tvFolderSuffix: "appears automatically here and in Chino TV on Stremio.",
       tvPlaylistTitle: "Auto-sync YouTube playlist (optional)",
       playlistPlaceholder: "Public or unlisted playlist link",
       saveBtn: "Save",
       playlistSaved: "Playlist saved",
-      tvAddonsTitle: "Connect Stremio (one-time setup while signed in)",
       installBtn: "Install",
-      tvPwaTitle: "Install on your phone",
-      tvPwaDesc: "In Android Chrome tap ⋮ → Add to Home screen → Install. Then in YouTube, Share → Chino TV sends any video straight here.",
       pastedToast: "Link pasted",
       pasteManualToast: "Long-press the box and tap Paste",
       pasteFirstToast: "Paste a YouTube link first",
@@ -759,14 +763,21 @@
     if (document.activeElement !== plInput) {
       plInput.value = data.playlist || "";
     }
+    const addons = data.stremio_addons || [];
+    const primary = addons.find((a) => a.primary) || addons[0];
+    const extras = addons.filter((a) => a !== primary);
+    const primaryBtn = $("stremioPrimaryBtn");
+    if (primaryBtn && primary) {
+      primaryBtn.href = primary.install_url;
+    }
     const list = $("stremioAddonsList");
-    list.innerHTML = (data.stremio_addons || []).map((a) => `
+    list.innerHTML = extras.map((a) => `
       <div class="addon-item">
         <div>
           <strong>${escapeHtml(a.name)}</strong>
           <span>${escapeHtml(a.description)}</span>
         </div>
-        <a class="btn btn-primary btn-xs" href="${escapeHtml(a.install_url)}" target="_blank" rel="noopener">${escapeHtml(t("installBtn"))}</a>
+        <a class="btn btn-subtle btn-xs" href="${escapeHtml(a.install_url)}" target="_blank" rel="noopener">${escapeHtml(t("installBtn"))}</a>
       </div>
     `).join("");
   }

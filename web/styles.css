@@ -998,6 +998,37 @@ input:focus, select:focus { border-color: var(--blue); }
 }
 .addon-item strong { display: block; font-size: 0.9rem; }
 .addon-item span { display: block; font-size: 0.78rem; color: var(--muted); }
+.stremio-hero-box {
+  margin-top: 14px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.modal-details {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.modal-details > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.86rem;
+  font-weight: 600;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.modal-details > summary::before {
+  content: "▸";
+  display: inline-block;
+  transition: transform 0.15s ease;
+}
+.modal-details[open] > summary::before {
+  transform: rotate(90deg);
+}
+.modal-details > summary::-webkit-details-marker { display: none; }
 
 /* Toast */
 .toast {

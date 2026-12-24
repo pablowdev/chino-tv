@@ -7,7 +7,7 @@
   <title>Chino TV · Aprender mandarín mirando videos</title>
   <link rel="manifest" href="/youtube/app.webmanifest">
   <link rel="icon" href="/youtube/icono-192.png" type="image/png">
-  <link rel="stylesheet" href="/app/styles.css?v=9">
+  <link rel="stylesheet" href="/app/styles.css?v=10">
 </head>
 <body>
   <!-- ==================== PANTALLA DE ACCESO CON CLAVE ==================== -->
@@ -370,38 +370,41 @@
   <div class="modal-bg" id="tvModal" style="display:none;">
     <div class="modal modal-lg">
       <div class="row-between">
-        <h3 data-i18n="tvModalTitle">📺 Tele (Stremio) y ajustes</h3>
+        <h3 data-i18n="tvModalTitle">📺 Conectar con Stremio (TV)</h3>
         <button type="button" class="btn btn-ghost btn-sm" data-close-modal="tvModal">✕</button>
       </div>
 
-      <div class="modal-section">
-        <div class="section-mini-title" data-i18n="tvFolderTitle">Carpeta sincronizada en tu PC</div>
-        <p class="muted small"><span data-i18n="tvFolderPrefix">Todo video que guardes en</span> <code id="localFolderCode"></code> <span data-i18n="tvFolderSuffix">aparece solo acá y en YouTube 中文 de Stremio.</span></p>
+      <div class="stremio-hero-box">
+        <p class="small" style="margin:0 0 12px;" data-i18n="tvSimpleSteps">Abrí Stremio con tu cuenta iniciada (la misma de tu tele) y tocá el botón de abajo. Agrega los subtítulos triples y tu fila «Chino TV» en un solo paso.</p>
+        <a id="stremioPrimaryBtn" class="btn btn-primary btn-block" href="#" target="_blank" rel="noopener" data-i18n="tvPrimaryBtn">📺 Instalar Chino TV en Stremio</a>
+        <p class="muted tiny" style="margin:10px 0 0; text-align:center;" data-i18n="tvAlreadyNote">Si ya instalaste los subtítulos antes, no hace falta volver a instalarlos.</p>
       </div>
 
-      <div class="modal-section">
-        <div class="section-mini-title" data-i18n="tvPlaylistTitle">Playlist de YouTube automática (opcional)</div>
-        <form id="playlistForm" class="row-gap">
-          <input id="playlistInput" type="url" data-i18n-placeholder="playlistPlaceholder" placeholder="Enlace de tu playlist pública u oculta">
-          <button type="submit" class="btn btn-subtle btn-sm" data-i18n="saveBtn">Guardar</button>
-        </form>
-      </div>
+      <details class="modal-details">
+        <summary data-i18n="tvMoreAddons">Más opciones de Stremio (modos sin pinyin, solo chino o solo videos)</summary>
+        <div id="stremioAddonsList" class="addon-list" style="margin-top:10px;"></div>
+      </details>
 
-      <div class="modal-section">
-        <div class="section-mini-title" data-i18n="tvAddonsTitle">Conectar con Stremio (una sola vez, con tu sesión iniciada)</div>
-        <div id="stremioAddonsList" class="addon-list"></div>
-      </div>
-
-      <div class="modal-section">
-        <div class="section-mini-title" data-i18n="tvPwaTitle">App en tu celular</div>
-        <p class="muted small" data-i18n="tvPwaDesc">En Chrome de Android tocá ⋮ → Agregar a la pantalla principal → Instalar. Después, desde YouTube, Compartir → Chino TV manda el video directo acá.</p>
-      </div>
+      <details class="modal-details">
+        <summary data-i18n="tvLibSettings">Ajustes de tu biblioteca (carpeta y playlist automática)</summary>
+        <div style="margin-top:12px;">
+          <div class="section-mini-title" data-i18n="tvFolderTitle">Carpeta sincronizada en tu PC</div>
+          <p class="muted small" style="margin-top:4px;"><span data-i18n="tvFolderPrefix">Todo video que guardes en</span> <code id="localFolderCode"></code> <span data-i18n="tvFolderSuffix">aparece solo acá y en Chino TV de Stremio.</span></p>
+        </div>
+        <div style="margin-top:14px;">
+          <div class="section-mini-title" data-i18n="tvPlaylistTitle">Playlist de YouTube automática (opcional)</div>
+          <form id="playlistForm" class="row-gap" style="margin-top:6px;">
+            <input id="playlistInput" type="url" data-i18n-placeholder="playlistPlaceholder" placeholder="Enlace de tu playlist pública u oculta">
+            <button type="submit" class="btn btn-subtle btn-sm" data-i18n="saveBtn">Guardar</button>
+          </form>
+        </div>
+      </details>
     </div>
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="/app/offline.js?v=9"></script>
-  <script src="/app/app.js?v=9"></script>
+  <script src="/app/offline.js?v=10"></script>
+  <script src="/app/app.js?v=10"></script>
 </body>
 </html>

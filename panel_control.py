@@ -979,7 +979,8 @@ class ChinoTVPanel:
         if self.tunnel_url:
             tok = self._get_live_pairing_token()
             stremio_base = f"{base}/t/{tok}"
-        install_url = f"{stremio_base}/instalar"
+        manifest_url = f"{stremio_base}/stremio/manifest.json"
+        install_url = "https://web.stremio.com/#/addons?addon=" + urllib.parse.quote(manifest_url, safe="")
 
         win = tk.Toplevel(self.root)
         win.title("Conectar Stremio en la TV")
@@ -989,10 +990,10 @@ class ChinoTVPanel:
         box = tk.Frame(win, bg=BG, padx=self._s(18), pady=self._s(14))
         box.pack(fill=tk.BOTH, expand=True)
 
-        tk.Label(box, text="📺 Conectar Stremio en tu TV", bg=BG, fg=TEXT, font=("Segoe UI", 12, "bold")).pack(pady=(0, self._s(6)))
+        tk.Label(box, text="📺 Conectar Chino TV con Stremio", bg=BG, fg=TEXT, font=("Segoe UI", 12, "bold")).pack(pady=(0, self._s(6)))
         tk.Label(
             box,
-            text="Abrí este enlace en el celular (con tu sesión de Stremio iniciada) o escaneá el QR para conectar Chino TV con tu tele:",
+            text="Asegurate de tener tu sesión de Stremio iniciada y tocá «Instalar en Stremio» (o escaneá el QR). Agrega los subtítulos triples y tu fila de videos en un solo paso.",
             bg=BG, fg=MUTED, font=("Segoe UI", 9), wraplength=self._s(380), justify="center",
         ).pack(pady=(0, self._s(10)))
         qrf = tk.Frame(box, bg="#ffffff", padx=4, pady=4)
@@ -1002,20 +1003,22 @@ class ChinoTVPanel:
         c.pack()
         draw_qr_on_canvas(c, install_url)
 
-        e = tk.Entry(box, bg="#0d131f", fg=BLUE, relief=tk.FLAT, font=("Consolas", 8))
-        e.insert(0, install_url)
-        e.configure(state="readonly", readonlybackground="#0d131f")
-        e.pack(fill=tk.X, ipady=self._s(4), pady=(0, self._s(10)))
-
         brow = tk.Frame(box, bg=BG)
-        brow.pack()
-        self._btn(brow, "Abrir en navegador", lambda: webbrowser.open(install_url), bg=ACCENT, fg="#ffffff", bold=True).pack(side=tk.LEFT, padx=6)
+        brow.pack(pady=(0, self._s(6)))
+        self._btn(brow, "📺 Instalar en Stremio", lambda: webbrowser.open(install_url), bg=ACCENT, fg="#ffffff", bold=True, pady=6).pack(side=tk.LEFT, padx=6)
         self._btn(
             brow,
             "Copiar enlace",
             lambda: (self.root.clipboard_clear(), self.root.clipboard_append(install_url)),
             bg=CARD_2,
+            pady=6,
         ).pack(side=tk.LEFT, padx=6)
+
+        tk.Label(
+            box,
+            text="Si ya instalaste los subtítulos de Chino TV antes, no hace falta volver a instalarlos.",
+            bg=BG, fg=MUTED, font=("Segoe UI", 8), wraplength=self._s(380), justify="center",
+        ).pack(pady=(self._s(4), 0))
 
         win.update_idletasks()
         enable_dark_titlebar(win)

@@ -1,10 +1,10 @@
 /* Service Worker de Chino TV — permite abrir la app y ver tus videos guardados sin conexion. */
-const CACHE_NAME = "chinotv-shell-v261";
+const CACHE_NAME = "chinotv-shell-v281";
 const APP_SHELL = [
   "/app/",
-  "/app/styles.css?v=9",
-  "/app/offline.js?v=9",
-  "/app/app.js?v=9",
+  "/app/styles.css?v=10",
+  "/app/offline.js?v=10",
+  "/app/app.js?v=10",
   "/app/mandarin-dict.json",
   "/youtube/icono-192.png",
   "/youtube/icono-512.png",
