@@ -28,6 +28,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import qr_simple  # noqa: E402
+import tray_helper  # noqa: E402
 import web_app  # noqa: E402
 
 DATOS = Path(os.environ.get("CHINOTV_DATOS") or str(HERE))
@@ -98,30 +99,34 @@ def find_existing_panel_hwnds() -> list[int]:
     return found
 
 
-def close_existing_panels(timeout_s: float = 3.0) -> None:
-    """Cierra limpiamente cualquier ventana previa del Panel de Control antes de abrir la nueva."""
+def close_existing_panels(timeout_s: float = 3.5) -> None:
+    """Cierra limpiamente cualquier instancia previa del Panel (visible u oculta en el system tray)."""
+    signaled_tray = tray_helper.signal_existing_tray_instance(quit_app=True)
     hwnds = find_existing_panel_hwnds()
-    if not hwnds:
+    if not hwnds and not signaled_tray:
         return
     try:
         user32 = ctypes.windll.user32
-        for h in hwnds:
-            user32.PostMessageW(h, WM_CLOSE, 0, 0)
+        if not signaled_tray:
+            for h in hwnds:
+                user32.PostMessageW(h, WM_CLOSE, 0, 0)
         deadline = time.monotonic() + timeout_s
         while time.monotonic() < deadline:
-            if not find_existing_panel_hwnds():
+            if not find_existing_panel_hwnds() and not tray_helper.signal_existing_tray_instance(quit_app=True):
                 break
-            time.sleep(0.1)
+            time.sleep(0.12)
     except Exception:
         pass
 
 
 def acquire_single_instance(replace: bool = False) -> bool:
-    """Evita abrir dos paneles a la vez. Si replace=True cierra el anterior; si no, lo trae al frente."""
+    """Evita abrir dos paneles a la vez. Si replace=True cierra el anterior; si no, lo restaura (incluso desde el tray)."""
     global _MUTEX_HANDLE
     if replace:
         close_existing_panels(timeout_s=3.5)
     else:
+        if tray_helper.signal_existing_tray_instance(quit_app=False):
+            return False
         existing = find_existing_panel_hwnds()
         if existing:
             try:
@@ -137,11 +142,12 @@ def acquire_single_instance(replace: bool = False) -> bool:
         handle = kernel32.CreateMutexW(None, False, PANEL_MUTEX_NAME)
         already = kernel32.GetLastError() == 183  # ERROR_ALREADY_EXISTS
         if already and not replace:
-            hwnds = find_existing_panel_hwnds()
-            if hwnds:
-                user32 = ctypes.windll.user32
-                user32.ShowWindow(hwnds[0], SW_RESTORE)
-                user32.SetForegroundWindow(hwnds[0])
+            if not tray_helper.signal_existing_tray_instance(quit_app=False):
+                hwnds = find_existing_panel_hwnds()
+                if hwnds:
+                    user32 = ctypes.windll.user32
+                    user32.ShowWindow(hwnds[0], SW_RESTORE)
+                    user32.SetForegroundWindow(hwnds[0])
             if handle:
                 kernel32.CloseHandle(handle)
             return False
@@ -317,7 +323,13 @@ def draw_qr_on_canvas(canvas: tk.Canvas, url: str, pad: int = 12) -> None:
 
 
 class ChinoTVPanel:
-    def __init__(self, root: tk.Tk, auto_open_browser: bool = False, auto_start_services: bool = True) -> None:
+    def __init__(
+        self,
+        root: tk.Tk,
+        auto_open_browser: bool = False,
+        auto_start_services: bool = True,
+        start_minimized: bool = False,
+    ) -> None:
         self.root = root
         self.root.title("Chino TV")
         self.root.configure(bg=BG)
@@ -334,22 +346,53 @@ class ChinoTVPanel:
         self.tunnel_url: str | None = None
         self.tunnel_preparing: bool = False
         self.last_qr_url: str = ""
+        self._tray_hint_shown: bool = False
+        self._quitting: bool = False
+
+        conf = read_config()
+        self.keep_awake = tray_helper.KeepAwakeController()
+        self.keep_awake.set_enabled(bool(conf.get("mantener_despierta", False)))
 
         self.cookie_var = tk.StringVar(value=self._load_cookie_mode())
         self.folder_var = tk.StringVar(value=default_videos_folder())
+        self.autostart_var = tk.BooleanVar(value=tray_helper.is_autostart_enabled())
         self.url_var = tk.StringVar(value="")
         self.qr_caption_var = tk.StringVar(value="Preparando código QR para tu celular...")
 
         self._build_ui()
         self._fit_window()
         enable_dark_titlebar(self.root)
+        self._refresh_awake_ui()
+
+        icon_file = self._find_icon_path()
+        self.tray = tray_helper.WindowsTrayIcon(
+            icon_path=icon_file,
+            tooltip="Chino TV · Activo",
+            on_open_panel=lambda: self.root.after(0, self._restore_from_tray),
+            on_open_browser=lambda: self.root.after(0, self._open_local_web),
+            on_toggle_awake=lambda: self.root.after(0, self._toggle_keep_awake),
+            is_awake_fn=lambda: self.keep_awake.active,
+            on_quit=lambda: self.root.after(0, self._quit_app),
+        )
+        self.tray_ready = self.tray.start()
+        self._update_tray_tooltip()
+
+        if start_minimized and self.tray_ready:
+            self.root.withdraw()
+
         if auto_start_services:
             self._ensure_services_running()
             self._start_tunnel_auto()
-        if auto_open_browser:
+        if auto_open_browser and not start_minimized:
             threading.Thread(target=self._wait_and_open_browser, daemon=True).start()
         self._poll_status()
-        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+        self.root.protocol("WM_DELETE_WINDOW", self._on_window_close)
+
+    def _find_icon_path(self) -> Path | None:
+        for cand in (HERE / "instalador" / "chino-tv.ico", DATOS / "instalador" / "chino-tv.ico"):
+            if cand.is_file():
+                return cand
+        return None
 
     def _ensure_services_running(self) -> None:
         """Arranca Chino TV y el descargador HD automáticamente si todavía no están andando."""
@@ -458,7 +501,8 @@ class ChinoTVPanel:
 
         self.pill_web = self._make_pill(pills, "● Chino TV: iniciando...")
         self.pill_dl = self._make_pill(pills, "● Descargador HD: revisando...")
-        self.pill_tunnel = self._make_pill(pills, "● Celular: apagado")
+        self.pill_tunnel = self._make_pill(pills, "● Celular: preparando...")
+        self.pill_awake = self._make_pill(pills, "🌙 Suspensión normal")
 
         # Two-column body
         body = tk.Frame(wrap, bg=BG)
@@ -493,9 +537,43 @@ class ChinoTVPanel:
             highlightbackground=BORDER, highlightthickness=1, font=("Segoe UI", 9),
         ).pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=self._s(4))
 
+        # Energía y segundo plano (mantener PC despierta + inicio automático con Windows)
+        power_box = tk.Frame(
+            left, bg=CARD_2, highlightbackground=BORDER, highlightthickness=1,
+            padx=self._s(12), pady=self._s(10),
+        )
+        power_box.pack(fill=tk.X, pady=(0, self._s(10)))
+        tk.Label(power_box, text="Energía y segundo plano", bg=CARD_2, fg=MUTED, font=("Segoe UI", 9)).pack(anchor="w")
+
+        self.awake_btn = self._btn(
+            power_box,
+            "☀ Mantener PC despierta: Apagado",
+            self._toggle_keep_awake,
+            bg=CARD,
+            fg=TEXT,
+            bold=True,
+            pady=6,
+        )
+        self.awake_btn.pack(fill=tk.X, pady=(self._s(6), self._s(4)))
+
+        tk.Label(
+            power_box,
+            text="Evita que la PC se suspenda para seguir usando el celular (el monitor sí se puede apagar).",
+            bg=CARD_2, fg=MUTED, font=("Segoe UI", 8), wraplength=self._s(340), justify="left",
+        ).pack(anchor="w", pady=(0, self._s(6)))
+
+        tk.Checkbutton(
+            power_box,
+            text="Iniciar Chino TV al encender la PC (en segundo plano)",
+            variable=self.autostart_var,
+            command=self._toggle_autostart,
+            bg=CARD_2, fg=TEXT, selectcolor=BG, activebackground=CARD_2, activeforeground=TEXT,
+            font=("Segoe UI", 9),
+        ).pack(anchor="w")
+
         # Downloader service toggle + main buttons
         svc_row = tk.Frame(left, bg=CARD)
-        svc_row.pack(fill=tk.X, pady=(self._s(6), self._s(8)))
+        svc_row.pack(fill=tk.X, pady=(self._s(2), self._s(8)))
         self.dl_btn = self._btn(svc_row, "Prender descargador HD", self._toggle_downloader, bg=CARD_2)
         self.dl_btn.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, self._s(6)))
         self.web_btn = self._btn(svc_row, "Iniciar Chino TV", self._start_addon_if_needed, bg=CARD_2)
@@ -543,7 +621,7 @@ class ChinoTVPanel:
 
         tk.Label(
             right,
-            text="Escaneá el QR desde la app de Android o la cámara del celular. Tus videos quedan siempre en tu propia PC.",
+            text="Escaneá el QR desde la app de Android o la cámara del celular.\nAl cerrar esta ventana, Chino TV sigue activo en el ícono 中 junto al reloj.",
             bg=CARD, fg=MUTED, font=("Segoe UI", 8), wraplength=self._s(340), justify="center",
         ).pack(side=tk.BOTTOM, pady=(self._s(6), 0))
 
@@ -593,6 +671,78 @@ class ChinoTVPanel:
         folder = self.folder_var.get().strip() or default_videos_folder()
         os.makedirs(folder, exist_ok=True)
         os.startfile(folder)
+
+    def _refresh_awake_ui(self) -> None:
+        if self.keep_awake.active:
+            self.awake_btn.configure(
+                text="☀ Mantener PC despierta: ACTIVO",
+                bg="#163b2b",
+                fg="#7ee787",
+                activebackground="#1f523c",
+            )
+            self.pill_awake.configure(text="☀ PC despierta", fg="#7ee787", bg="#132b20")
+        else:
+            self.awake_btn.configure(
+                text="☀ Mantener PC despierta: Apagado",
+                bg=CARD,
+                fg=TEXT,
+                activebackground="#28354e",
+            )
+            self.pill_awake.configure(text="🌙 Suspensión normal", fg=MUTED, bg=CARD_2)
+
+    def _update_tray_tooltip(self) -> None:
+        if hasattr(self, "tray") and self.tray:
+            tip = "Chino TV · PC despierta activa" if self.keep_awake.active else "Chino TV · Activo en segundo plano"
+            self.tray.update_tooltip(tip)
+
+    def _toggle_keep_awake(self) -> None:
+        want = not self.keep_awake.active
+        self.keep_awake.set_enabled(want)
+        conf = read_config()
+        conf["mantener_despierta"] = want
+        write_config(conf)
+        self._refresh_awake_ui()
+        self._update_tray_tooltip()
+
+    def _toggle_autostart(self) -> None:
+        want = bool(self.autostart_var.get())
+        try:
+            cmd = tray_helper.build_autostart_command(Path(__file__), find_python_for_addon())
+            tray_helper.set_autostart_enabled(want, cmd)
+            conf = read_config()
+            conf["inicio_automatico"] = want
+            write_config(conf)
+        except Exception as exc:
+            self.autostart_var.set(tray_helper.is_autostart_enabled())
+            messagebox.showwarning("Inicio automático", f"No pude actualizar el inicio automático:\n{exc}")
+
+    def _hide_to_tray(self) -> None:
+        self.root.withdraw()
+        if not self._tray_hint_shown and self.tray_ready:
+            self._tray_hint_shown = True
+            self.tray.show_balloon(
+                "Chino TV sigue activo",
+                "Tu servidor sigue andando en segundo plano. Tocá el ícono 中 al lado del reloj para volver a abrirlo.",
+            )
+
+    def _restore_from_tray(self) -> None:
+        if self._quitting:
+            return
+        self.root.deiconify()
+        self.root.state("normal")
+        self.root.lift()
+        try:
+            self.root.attributes("-topmost", True)
+            self.root.after(150, lambda: self.root.attributes("-topmost", False))
+            self.root.focus_force()
+        except Exception:
+            pass
+
+    def _on_window_close(self) -> None:
+        if self.tray_ready:
+            self._hide_to_tray()
+        else:
+            self._quit_app()
 
     def _start_tunnel_auto(self) -> None:
         if find_cloudflared():
@@ -804,8 +954,12 @@ class ChinoTVPanel:
         else:
             self.pill_tunnel.configure(text="● Celular: pausado", fg=MUTED)
 
+        if self.keep_awake.active:
+            self.keep_awake.apply()
+
         self._update_qr_and_url()
-        self.root.after(2000, self._poll_status)
+        if not self._quitting:
+            self.root.after(2000, self._poll_status)
 
     def _copy_url(self) -> None:
         self.root.clipboard_clear()
@@ -866,17 +1020,36 @@ class ChinoTVPanel:
         win.update_idletasks()
         enable_dark_titlebar(win)
 
-    def _on_close(self) -> None:
+    def _quit_app(self) -> None:
+        if self._quitting:
+            return
+        self._quitting = True
+        try:
+            self.keep_awake.release()
+        except Exception:
+            pass
+        try:
+            if hasattr(self, "tray") and self.tray:
+                self.tray.stop()
+        except Exception:
+            pass
         kill_proc(self.tunnel_proc)
         kill_proc(self.dl_proc)
         kill_proc(self.addon_proc)
-        self.root.destroy()
+        try:
+            self.root.destroy()
+        except Exception:
+            pass
+
+    def _on_close(self) -> None:
+        self._quit_app()
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--open-browser", action="store_true")
     parser.add_argument("--replace", action="store_true")
+    parser.add_argument("--minimized", action="store_true")
     args, _ = parser.parse_known_args(argv)
 
     set_app_user_model_id()
@@ -887,7 +1060,12 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     root = tk.Tk()
-    ChinoTVPanel(root, auto_open_browser=args.open_browser, auto_start_services=True)
+    ChinoTVPanel(
+        root,
+        auto_open_browser=args.open_browser,
+        auto_start_services=True,
+        start_minimized=args.minimized,
+    )
     root.mainloop()
 
 

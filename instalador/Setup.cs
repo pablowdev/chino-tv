@@ -20,8 +20,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Chino TV Installer")]
 [assembly: AssemblyProduct("Chino TV")]
 [assembly: AssemblyDescription("Instalador oficial de Chino TV para Windows")]
-[assembly: AssemblyVersion("2.7.2.0")]
-[assembly: AssemblyFileVersion("2.7.2.0")]
+[assembly: AssemblyVersion("2.8.0.0")]
+[assembly: AssemblyFileVersion("2.8.0.0")]
 
 namespace ChinoTVSetup
 {
@@ -50,6 +50,12 @@ namespace ChinoTVSetup
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         internal static extern int GetClassNameW(IntPtr hwnd, StringBuilder sb, int maxCount);
 
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        internal static extern IntPtr FindWindowW(string lpClassName, string lpWindowName);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        internal static extern uint RegisterWindowMessageW(string lpString);
+
         [DllImport("user32.dll")]
         internal static extern bool PostMessageW(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
 
@@ -59,29 +65,41 @@ namespace ChinoTVSetup
             try
             {
                 bool foundAny = false;
-                EnumWindows(delegate(IntPtr hwnd, IntPtr lParam)
+                IntPtr trayHwnd = FindWindowW("ChinoTVTrayWindowClass", null);
+                if (trayHwnd != IntPtr.Zero)
                 {
-                    if (!IsWindowVisible(hwnd)) return true;
-                    int len = GetWindowTextLengthW(hwnd);
-                    if (len <= 0 || len > 80) return true;
-                    StringBuilder title = new StringBuilder(len + 1);
-                    GetWindowTextW(hwnd, title, title.Capacity);
-                    string t = title.ToString();
-                    if (t == "Chino TV" || t == "Chino TV — Panel de Control")
+                    uint quitMsg = RegisterWindowMessageW("ChinoTV_Panel_Quit_v1");
+                    if (quitMsg != 0)
                     {
-                        StringBuilder cls = new StringBuilder(64);
-                        GetClassNameW(hwnd, cls, cls.Capacity);
-                        if (cls.ToString() == "TkTopLevel")
-                        {
-                            PostMessageW(hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
-                            foundAny = true;
-                        }
+                        PostMessageW(trayHwnd, quitMsg, IntPtr.Zero, IntPtr.Zero);
+                        foundAny = true;
                     }
-                    return true;
-                }, IntPtr.Zero);
+                }
+                if (!foundAny)
+                {
+                    EnumWindows(delegate(IntPtr hwnd, IntPtr lParam)
+                    {
+                        int len = GetWindowTextLengthW(hwnd);
+                        if (len <= 0 || len > 80) return true;
+                        StringBuilder title = new StringBuilder(len + 1);
+                        GetWindowTextW(hwnd, title, title.Capacity);
+                        string t = title.ToString();
+                        if (t == "Chino TV" || t == "Chino TV — Panel de Control")
+                        {
+                            StringBuilder cls = new StringBuilder(64);
+                            GetClassNameW(hwnd, cls, cls.Capacity);
+                            if (cls.ToString() == "TkTopLevel")
+                            {
+                                PostMessageW(hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                                foundAny = true;
+                            }
+                        }
+                        return true;
+                    }, IntPtr.Zero);
+                }
                 if (foundAny)
                 {
-                    Thread.Sleep(900);
+                    Thread.Sleep(1100);
                 }
             }
             catch
@@ -318,7 +336,7 @@ namespace ChinoTVSetup
     internal static class PayloadExtractor
     {
         public const string ResourceName = "ChinoTV.payload.zip";
-        public const string AppVersion = "2.7.2";
+        public const string AppVersion = "2.8.0";
 
         public static string DefaultInstallDir
         {
@@ -428,6 +446,34 @@ namespace ChinoTVSetup
                         key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
                     }
                 }
+
+                // Activar inicio automatico en segundo plano (--minimized) salvo que el usuario lo haya desactivado
+                bool autoDisabled = false;
+                string cfgPath = Path.Combine(installDir, "config.json");
+                if (File.Exists(cfgPath))
+                {
+                    try
+                    {
+                        string cfgTxt = File.ReadAllText(cfgPath, Encoding.UTF8);
+                        if (cfgTxt.Contains("\"inicio_automatico\": false") || cfgTxt.Contains("\"inicio_automatico\":false"))
+                        {
+                            autoDisabled = true;
+                        }
+                    }
+                    catch { }
+                }
+                string pyw = Path.Combine(installDir, "venv\\Scripts\\pythonw.exe");
+                string panel = Path.Combine(installDir, "panel_control.py");
+                if (!autoDisabled && File.Exists(pyw) && File.Exists(panel))
+                {
+                    using (RegistryKey runKey = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+                    {
+                        if (runKey != null)
+                        {
+                            runKey.SetValue("ChinoTV", "\"" + pyw + "\" \"" + panel + "\" --minimized", RegistryValueKind.String);
+                        }
+                    }
+                }
             }
             catch
             {
@@ -466,6 +512,15 @@ namespace ChinoTVSetup
             try
             {
                 Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\ChinoTV", false);
+            }
+            catch { }
+
+            try
+            {
+                using (RegistryKey runKey = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true))
+                {
+                    if (runKey != null) runKey.DeleteValue("ChinoTV", false);
+                }
             }
             catch { }
 
