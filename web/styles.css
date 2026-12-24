@@ -198,7 +198,7 @@ code {
 }
 
 /* Inputs & Buttons */
-input[type="text"], input[type="url"], input[type="search"], select {
+input[type="text"], input[type="url"], input[type="search"], select, textarea {
   width: 100%;
   background: #0d131f;
   color: var(--text);
@@ -209,6 +209,27 @@ input[type="text"], input[type="url"], input[type="search"], select {
   font-family: inherit;
   outline: none;
   transition: border-color 0.15s;
+}
+input[type="file"] {
+  width: 100%;
+  background: #0d131f;
+  color: var(--muted);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 9px 10px;
+  font-size: 0.85rem;
+  font-family: inherit;
+}
+.text-study-area {
+  resize: vertical;
+  min-height: 118px;
+  font-family: var(--font-cjk), var(--font-sans);
+  line-height: 1.5;
+}
+.thumb-offline-pill {
+  position: absolute;
+  right: 8px;
+  top: 8px;
 }
 input:focus, select:focus { border-color: var(--blue); }
 .select-sm { width: auto; padding: 6px 10px; font-size: 0.82rem; border-radius: 8px; }

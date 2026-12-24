@@ -44,7 +44,7 @@ SESSION_REMEMBER_SEC = 30 * 24 * 3600
 SESSION_SHORT_SEC = 12 * 3600
 PUBLIC_PATHS = {
     "/", "/app", "/app/", "/youtube", "/youtube/",
-    "/app/styles.css", "/app/app.js",
+    "/app/styles.css", "/app/app.js", "/app/offline.js", "/app/mandarin-dict.json", "/app/sw.js",
     "/youtube/app.webmanifest", "/youtube/sw.js",
     "/youtube/icono-192.png", "/youtube/icono-512.png",
     "/api/web/auth/status", "/api/web/auth/login", "/api/web/auth/logout",
@@ -1030,7 +1030,7 @@ def build_apkg_bytes(deck_name, words, lang="es"):
 
 
 # ---------------------------------------------------------------- despacho HTTP (GET y POST)
-def _serve_asset(handler, filename, ctype):
+def _serve_asset(handler, filename, ctype, extra_headers=None):
     fpath = os.path.join(WEB_DIR, filename)
     if not os.path.isfile(fpath):
         return handler.send(404, '{"error":"asset not found"}')
@@ -1039,6 +1039,9 @@ def _serve_asset(handler, filename, ctype):
     handler.send_response(200)
     handler.send_header("Content-Type", ctype)
     handler.send_header("Cache-Control", "no-cache")
+    if extra_headers:
+        for k, v in extra_headers.items():
+            handler.send_header(k, v)
     handler._cors()
     handler.send_header("Content-Length", str(len(data)))
     handler.end_headers()
@@ -1100,6 +1103,15 @@ def handle_get(handler, srv, path):
         return True
     if path == "/app/app.js":
         _serve_asset(handler, "app.js", "application/javascript; charset=utf-8")
+        return True
+    if path == "/app/offline.js":
+        _serve_asset(handler, "offline.js", "application/javascript; charset=utf-8")
+        return True
+    if path == "/app/mandarin-dict.json":
+        _serve_asset(handler, "mandarin-dict.json", "application/json; charset=utf-8")
+        return True
+    if path == "/app/sw.js":
+        _serve_asset(handler, "sw.js", "application/javascript; charset=utf-8", {"Service-Worker-Allowed": "/"})
         return True
 
     if path == "/api/web/auth/status":
