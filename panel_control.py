@@ -993,7 +993,7 @@ class ChinoTVPanel:
         tk.Label(box, text="📺 Conectar Chino TV con Stremio", bg=BG, fg=TEXT, font=("Segoe UI", 12, "bold")).pack(pady=(0, self._s(6)))
         tk.Label(
             box,
-            text="Asegurate de tener tu sesión de Stremio iniciada y tocá «Instalar en Stremio» (o escaneá el QR). Agrega los subtítulos triples y tu fila de videos en un solo paso.",
+            text="Asegurate de tener tu sesión de Stremio iniciada y tocá «Instalar en Stremio» (o escaneá el QR). Instala los 4 modos de subtítulos y tu fila de videos todo junto de una sola vez.",
             bg=BG, fg=MUTED, font=("Segoe UI", 9), wraplength=self._s(380), justify="center",
         ).pack(pady=(0, self._s(10)))
         qrf = tk.Frame(box, bg="#ffffff", padx=4, pady=4)

@@ -20,8 +20,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Chino TV Installer")]
 [assembly: AssemblyProduct("Chino TV")]
 [assembly: AssemblyDescription("Instalador oficial de Chino TV para Windows")]
-[assembly: AssemblyVersion("2.8.1.0")]
-[assembly: AssemblyFileVersion("2.8.1.0")]
+[assembly: AssemblyVersion("2.8.2.0")]
+[assembly: AssemblyFileVersion("2.8.2.0")]
 
 namespace ChinoTVSetup
 {
@@ -336,7 +336,7 @@ namespace ChinoTVSetup
     internal static class PayloadExtractor
     {
         public const string ResourceName = "ChinoTV.payload.zip";
-        public const string AppVersion = "2.8.1";
+        public const string AppVersion = "2.8.2";
 
         public static string DefaultInstallDir
         {

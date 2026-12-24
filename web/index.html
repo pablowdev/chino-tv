@@ -7,7 +7,7 @@
   <title>Chino TV · Aprender mandarín mirando videos</title>
   <link rel="manifest" href="/youtube/app.webmanifest">
   <link rel="icon" href="/youtube/icono-192.png" type="image/png">
-  <link rel="stylesheet" href="/app/styles.css?v=10">
+  <link rel="stylesheet" href="/app/styles.css?v=11">
 </head>
 <body>
   <!-- ==================== PANTALLA DE ACCESO CON CLAVE ==================== -->
@@ -375,15 +375,17 @@
       </div>
 
       <div class="stremio-hero-box">
-        <p class="small" style="margin:0 0 12px;" data-i18n="tvSimpleSteps">Abrí Stremio con tu cuenta iniciada (la misma de tu tele) y tocá el botón de abajo. Agrega los subtítulos triples y tu fila «Chino TV» en un solo paso.</p>
+        <p class="small" style="margin:0 0 10px;" data-i18n="tvSimpleSteps">Abrí Stremio con tu cuenta iniciada (la misma de tu tele) y tocá el botón de abajo. Instala los 4 modos de subtítulos y tu fila «Chino TV» de una sola vez:</p>
+        <div class="stremio-pills">
+          <span class="stremio-pill">1. 中文 + Pinyin + Español</span>
+          <span class="stremio-pill">2. 中文 + Pinyin</span>
+          <span class="stremio-pill">3. 中文 + Español</span>
+          <span class="stremio-pill">4. 中文 solo</span>
+          <span class="stremio-pill" data-i18n="tvPillRow">🎬 Tu fila «Chino TV»</span>
+        </div>
         <a id="stremioPrimaryBtn" class="btn btn-primary btn-block" href="#" target="_blank" rel="noopener" data-i18n="tvPrimaryBtn">📺 Instalar Chino TV en Stremio</a>
-        <p class="muted tiny" style="margin:10px 0 0; text-align:center;" data-i18n="tvAlreadyNote">Si ya instalaste los subtítulos antes, no hace falta volver a instalarlos.</p>
+        <p class="muted tiny" style="margin:10px 0 0; text-align:center;" data-i18n="tvOrderNote">En la tele aparecen dentro de Subtítulos → Chino / 中文 en ese mismo orden.</p>
       </div>
-
-      <details class="modal-details">
-        <summary data-i18n="tvMoreAddons">Más opciones de Stremio (modos sin pinyin, solo chino o solo videos)</summary>
-        <div id="stremioAddonsList" class="addon-list" style="margin-top:10px;"></div>
-      </details>
 
       <details class="modal-details">
         <summary data-i18n="tvLibSettings">Ajustes de tu biblioteca (carpeta y playlist automática)</summary>
@@ -404,7 +406,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="/app/offline.js?v=10"></script>
-  <script src="/app/app.js?v=10"></script>
+  <script src="/app/offline.js?v=11"></script>
+  <script src="/app/app.js?v=11"></script>
 </body>
 </html>

@@ -132,10 +132,10 @@
       upToHsk6: "Hasta HSK 6 (todas)",
       dlApkgBtn: "⬇ Descargar mazo Anki (.apkg)",
       tvModalTitle: "📺 Conectar con Stremio (TV)",
-      tvSimpleSteps: "Abrí Stremio con tu cuenta iniciada (la misma de tu tele) y tocá el botón de abajo. Agrega los subtítulos triples y tu fila «Chino TV» en un solo paso.",
+      tvSimpleSteps: "Abrí Stremio con tu cuenta iniciada (la misma de tu tele) y tocá el botón de abajo. Instala los 4 modos de subtítulos y tu fila «Chino TV» de una sola vez:",
+      tvPillRow: "🎬 Tu fila «Chino TV»",
       tvPrimaryBtn: "📺 Instalar Chino TV en Stremio",
-      tvAlreadyNote: "Si ya instalaste los subtítulos antes, no hace falta volver a instalarlos.",
-      tvMoreAddons: "Más opciones de Stremio (modos sin pinyin, solo chino o solo videos)",
+      tvOrderNote: "En la tele aparecen dentro de Subtítulos → Chino / 中文 en ese mismo orden.",
       tvLibSettings: "Ajustes de tu biblioteca (carpeta y playlist automática)",
       tvFolderTitle: "Carpeta sincronizada en tu PC",
       tvFolderPrefix: "Todo video que guardes en",
@@ -290,10 +290,10 @@
       upToHsk6: "Up to HSK 6 (all)",
       dlApkgBtn: "⬇ Download Anki deck (.apkg)",
       tvModalTitle: "📺 Connect with Stremio (TV)",
-      tvSimpleSteps: "Open Stremio signed into your account (same one as your TV) and click below. It adds triple subtitles and your “Chino TV” video row in one step.",
+      tvSimpleSteps: "Open Stremio signed into your account (same one as your TV) and click below. It installs all 4 subtitle modes and your “Chino TV” video row all at once:",
+      tvPillRow: "🎬 Your “Chino TV” row",
       tvPrimaryBtn: "📺 Install Chino TV in Stremio",
-      tvAlreadyNote: "If you already installed Chino TV subtitles before, you don't need to install them again.",
-      tvMoreAddons: "More Stremio options (no-pinyin, Chinese-only, or videos-only)",
+      tvOrderNote: "On your TV they appear under Subtitles → Chinese / 中文 in that exact order.",
       tvLibSettings: "Library settings (folder & auto playlist)",
       tvFolderTitle: "Synced folder on your PC",
       tvFolderPrefix: "Any video you place in",
@@ -765,21 +765,10 @@
     }
     const addons = data.stremio_addons || [];
     const primary = addons.find((a) => a.primary) || addons[0];
-    const extras = addons.filter((a) => a !== primary);
     const primaryBtn = $("stremioPrimaryBtn");
     if (primaryBtn && primary) {
       primaryBtn.href = primary.install_url;
     }
-    const list = $("stremioAddonsList");
-    list.innerHTML = extras.map((a) => `
-      <div class="addon-item">
-        <div>
-          <strong>${escapeHtml(a.name)}</strong>
-          <span>${escapeHtml(a.description)}</span>
-        </div>
-        <a class="btn btn-subtle btn-xs" href="${escapeHtml(a.install_url)}" target="_blank" rel="noopener">${escapeHtml(t("installBtn"))}</a>
-      </div>
-    `).join("");
   }
 
   // ==================== REPRODUCTOR Y SUBTÍTULOS TRIPLES ====================

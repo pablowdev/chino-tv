@@ -583,93 +583,58 @@ def _anki_done_ids(srv):
 
 def _stremio_addons(srv, base):
     allinone_man = f"{base}/stremio/manifest.json"
-    items = [{
+    return [{
         "key": "allinone",
         "primary": True,
-        "name": "Chino TV (subtítulos triples + tus videos)",
-        "description": "Un solo complemento: agrega subtítulos en 中文 + Pinyin con colores + Español para películas/series y tu fila «Chino TV» con tus videos.",
+        "name": "Chino TV",
+        "description": "Incluye los 4 modos de subtítulos (中文+Pinyin+Español, 中文+Pinyin, 中文+Español y 中文 solo) y tu fila «Chino TV» con tus videos.",
         "manifest": allinone_man,
         "install_url": "https://web.stremio.com/#/addons?addon=" + urllib.parse.quote(allinone_man, safe=""),
     }]
-    for key, m in srv.MODES.items():
-        if key == "completo":
-            continue
-        manifest = f"{base}/{key}/manifest.json"
-        items.append({
-            "key": key,
-            "primary": False,
-            "name": m["name"],
-            "description": m["description"],
-            "manifest": manifest,
-            "install_url": "https://web.stremio.com/#/addons?addon=" + urllib.parse.quote(manifest, safe=""),
-        })
-    yt_man = f"{base}/youtube/manifest.json"
-    items.append({
-        "key": "youtube",
-        "primary": False,
-        "name": srv.YOUTUBE_ADDON["name"] + " (solo videos)",
-        "description": "Usalo solo si ya tenés instalados los subtítulos aparte y querés sumar únicamente la fila de tus videos.",
-        "manifest": yt_man,
-        "install_url": "https://web.stremio.com/#/addons?addon=" + urllib.parse.quote(yt_man, safe=""),
-    })
-    os_man = f"{base}/opensubs/manifest.json"
-    items.append({
-        "key": "opensubs",
-        "primary": False,
-        "name": srv.OPENSUBS["name"],
-        "description": srv.OPENSUBS["description"],
-        "manifest": os_man,
-        "install_url": "https://web.stremio.com/#/addons?addon=" + urllib.parse.quote(os_man, safe=""),
-    })
-    return items
 
 
 def _stremio_install_page(srv, base):
-    addons = _stremio_addons(srv, base)
-    primary = addons[0]
-    extras = addons[1:]
-    extra_html = "".join(
-        f'<div class="row"><div><strong>{html.escape(a["name"])}</strong><span>{html.escape(a["description"])}</span></div>'
-        f'<a class="btn-sub" href="{html.escape(a["install_url"])}">Instalar</a></div>'
-        for a in extras
-    )
+    primary = _stremio_addons(srv, base)[0]
     return f"""<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0b0f17">
 <title>Conectar Chino TV con Stremio</title>
 <style>
 body{{margin:0;background:#0b0f17;color:#f3f6fc;font-family:system-ui,-apple-system,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:20px;box-sizing:border-box}}
-.card{{width:100%;max-width:520px;background:#121824;border:1px solid #243045;border-radius:16px;padding:24px}}
+.card{{width:100%;max-width:500px;background:#121824;border:1px solid #243045;border-radius:16px;padding:24px}}
 .brand{{display:flex;align-items:center;gap:10px;margin-bottom:14px}}
 .mark{{width:34px;height:34px;border-radius:9px;background:#e5484d;display:grid;place-items:center;font-weight:700;font-size:18px}}
 h1{{margin:0;font-size:1.25rem}}
-p{{color:#93a1b8;line-height:1.5;font-size:.94rem;margin:8px 0 16px}}
+p{{color:#93a1b8;line-height:1.5;font-size:.94rem;margin:8px 0 14px}}
+.tags{{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 16px}}
+.tag{{background:#182132;border:1px solid #243045;border-radius:999px;padding:4px 10px;font-size:.8rem;color:#dce6f7}}
 .btn{{display:block;text-align:center;padding:13px 18px;border-radius:11px;background:#e5484d;color:#fff;text-decoration:none;font-weight:700;font-size:1rem}}
 .btn:hover{{background:#f0555a}}
 .note{{font-size:.82rem;color:#93a1b8;margin-top:12px;text-align:center}}
-details{{margin-top:18px;border-top:1px solid #243045;padding-top:12px}}
-summary{{cursor:pointer;color:#93a1b8;font-size:.86rem;font-weight:600}}
-.row{{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#182132;border:1px solid #243045;border-radius:10px;padding:10px 12px;margin-top:8px}}
-.row strong{{display:block;font-size:.88rem}}.row span{{display:block;font-size:.78rem;color:#93a1b8}}
-.btn-sub{{flex-shrink:0;padding:7px 12px;border-radius:8px;background:#243045;color:#f3f6fc;text-decoration:none;font-size:.82rem;font-weight:600}}
 </style></head><body><div class="card">
 <div class="brand"><div class="mark">中</div><h1>Conectar Chino TV con Stremio</h1></div>
-<p>Asegurate de tener tu sesión de Stremio iniciada (la misma cuenta que tu tele) y tocá el botón de abajo. Agrega los subtítulos triples y tu fila «Chino TV» en un solo paso.</p>
+<p>Asegurate de tener tu sesión de Stremio iniciada (la misma de tu tele) y tocá el botón de abajo. Instala todo junto de una sola vez:</p>
+<div class="tags">
+  <span class="tag">1. 中文 + Pinyin + Español</span>
+  <span class="tag">2. 中文 + Pinyin</span>
+  <span class="tag">3. 中文 + Español</span>
+  <span class="tag">4. 中文 solo</span>
+  <span class="tag">🎬 Tu fila «Chino TV»</span>
+</div>
 <a class="btn" href="{html.escape(primary["install_url"])}">📺 Instalar Chino TV en Stremio</a>
-<p class="note">Si ya instalaste los subtítulos de Chino TV antes, no hace falta volver a instalarlos.</p>
-<details><summary>Más opciones (modos sin pinyin, solo chino o solo tus videos)</summary>{extra_html}</details>
+<p class="note">En la tele aparecen dentro de Subtítulos → Chino / 中文 en ese mismo orden.</p>
 </div></body></html>"""
 
 
 def _handle_stremio_allinone(handler, srv, path):
-    """Addon unificado /stremio/*: combina subtítulos triples + catálogo/streams de Chino TV en un solo clic."""
+    """Addon unificado /stremio/*: instala los 4 modos de subtítulos + catálogo/streams de Chino TV de una sola vez."""
     if path == "/stremio/manifest.json":
         base = handler.base()
         handler.send_json({
             "id": "org.chinotv.addon",
             "version": srv.VERSION,
             "name": "Chino TV",
-            "description": "Subtítulos triples (中文 + Pinyin por colores + Español) para películas, series y tus videos de Chino TV.",
+            "description": "Los 4 modos de subtítulos (中文+Pinyin+Español, 中文+Pinyin, 中文+Español, 中文 solo) y tus videos de Chino TV en un solo complemento.",
             "logo": f"{base}/youtube/icono-192.png",
             "resources": [
                 "catalog",
@@ -694,11 +659,14 @@ def _handle_stremio_allinone(handler, srv, path):
         subs = []
         if i is not None:
             srv.prewarm(kind, vid)
-            subs.append({
-                "id": "completo",
-                "url": f"{handler.base()}/completo/srt/{kind}/{urllib.parse.quote(vid)}/{i}.srt?v={srv.VERSION}",
-                "lang": srv.LANG,
-            })
+            qvid = urllib.parse.quote(vid)
+            for key in ("completo", "pinyin", "espanol", "hanzi"):
+                mode = srv.MODES[key]
+                subs.append({
+                    "id": mode["name"],
+                    "url": f"{handler.base()}/{key}/srt/{kind}/{qvid}/{i}.srt?v={srv.VERSION}",
+                    "lang": srv.LANG,
+                })
         handler.send_json({"subtitles": subs, "cacheMaxAge": 600})
         return True
     return False
