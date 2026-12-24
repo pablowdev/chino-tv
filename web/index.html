@@ -7,7 +7,7 @@
   <title>Chino TV · Aprender mandarín mirando videos</title>
   <link rel="manifest" href="/youtube/app.webmanifest">
   <link rel="icon" href="/youtube/icono-192.png" type="image/png">
-  <link rel="stylesheet" href="/app/styles.css?v=8">
+  <link rel="stylesheet" href="/app/styles.css?v=9">
 </head>
 <body>
   <!-- ==================== PANTALLA DE ACCESO CON CLAVE ==================== -->
@@ -88,7 +88,6 @@
               <option value="Máxima calidad disponible (hasta 4K)" data-i18n="qMax">Máxima (hasta 4K)</option>
             </select>
             <button type="submit" class="btn btn-primary" id="addSubmitBtn" data-i18n="addVideo">+ Agregar video</button>
-            <button type="button" class="btn btn-subtle" id="openLocalImportBtn" data-i18n="openLocalBtn">📁 Video del dispositivo</button>
           </div>
         </form>
         <div id="addHint" class="inline-notice" style="display:none;"></div>
@@ -400,60 +399,9 @@
     </div>
   </div>
 
-  <!-- ==================== MODAL: ABRIR VIDEO O TEXTO EN ESTE DISPOSITIVO ==================== -->
-  <div class="modal-bg" id="localImportModal" style="display:none;">
-    <div class="modal modal-lg">
-      <div class="row-between">
-        <h3 data-i18n="localModalTitle">📁 Estudiar desde este dispositivo</h3>
-        <button type="button" class="btn btn-ghost btn-sm" data-close-modal="localImportModal">✕</button>
-      </div>
-      <p class="muted small" data-i18n="localModalDesc">Procesa chino simplificado, pinyin por colores, diccionario HSK y tarjetas directamente en tu dispositivo, incluso sin conexión.</p>
-
-      <div class="segmented" id="localImportTabs" style="margin:10px 0 14px;">
-        <button type="button" class="seg-btn active" data-import-tab="video" data-i18n="impTabVideo">🎬 Video + subtítulos</button>
-        <button type="button" class="seg-btn" data-import-tab="text" data-i18n="impTabText">📝 Texto en chino</button>
-      </div>
-
-      <form id="localVideoForm">
-        <div class="modal-section">
-          <div class="section-mini-title" data-i18n="impVideoLabel">1. Archivo de video (.mp4, .mov, .webm)</div>
-          <input id="localVideoFile" type="file" accept="video/*,.mp4,.mov,.webm,.mkv" required>
-        </div>
-        <div class="modal-section">
-          <div class="section-mini-title" data-i18n="impZhLabel">2. Subtítulos en chino (.srt o .vtt)</div>
-          <input id="localZhFile" type="file" accept=".srt,.vtt,text/plain" required>
-        </div>
-        <div class="modal-section">
-          <div class="section-mini-title" data-i18n="impTrLabel">3. Traducción en español o inglés (opcional, .srt/.vtt)</div>
-          <input id="localTrFile" type="file" accept=".srt,.vtt,text/plain">
-        </div>
-        <div class="modal-section">
-          <label class="toggle-inline">
-            <input type="checkbox" id="localSaveCheck" checked>
-            <span data-i18n="impSaveCheck">Guardar en este dispositivo para ver sin conexión</span>
-          </label>
-        </div>
-        <div id="localImportStatus" class="muted small" style="margin-bottom:8px; display:none;"></div>
-        <button type="submit" class="btn btn-primary btn-block" id="localVideoSubmitBtn" data-i18n="impStartBtn">Abrir con subtítulos triples</button>
-      </form>
-
-      <form id="localTextForm" style="display:none;">
-        <div class="modal-section">
-          <div class="section-mini-title" data-i18n="impTextTitleLabel">Título (opcional)</div>
-          <input id="localTextTitle" type="text" data-i18n-placeholder="impTextTitlePh" placeholder="Ej. Diálogo de viaje...">
-        </div>
-        <div class="modal-section">
-          <div class="section-mini-title" data-i18n="impTextAreaLabel">Pegá frases o texto en chino (una frase por línea)</div>
-          <textarea id="localTextArea" class="text-study-area" rows="6" data-i18n-placeholder="impTextAreaPh" placeholder="早上好，好久不见！&#10;我们明天去北京吧。"></textarea>
-        </div>
-        <button type="submit" class="btn btn-primary btn-block" id="localTextSubmitBtn" data-i18n="impTextBtn">Generar pinyin y tarjetas HSK</button>
-      </form>
-    </div>
-  </div>
-
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="/app/offline.js?v=7"></script>
-  <script src="/app/app.js?v=7"></script>
+  <script src="/app/offline.js?v=9"></script>
+  <script src="/app/app.js?v=9"></script>
 </body>
 </html>

@@ -24,12 +24,10 @@
       q720: "720p (más liviano)",
       qMax: "Máxima (hasta 4K)",
       addVideo: "+ Agregar video",
-      openLocalBtn: "📁 Video del dispositivo",
       filterOffline: "📱 Sin conexión",
       offlinePill: "📱 Sin conexión",
-      offlineBannerText: "Modo sin conexión: podés ver tus videos guardados o abrir archivos de este dispositivo.",
+      offlineBannerText: "Modo sin conexión: podés ver los videos que guardaste en este dispositivo.",
       savedOfflineBadge: "📱 Sin conexión",
-      localDeviceBadge: "📱 En este dispositivo",
       saveOfflineBtn: "📥 Guardar para ver sin conexión",
       savingOfflinePct: (p) => `Guardando sin conexión (${p}%)...`,
       removeOfflineBtn: "✓ Guardado sin conexión (Quitar copia local)",
@@ -37,24 +35,6 @@
       removedOfflineToast: "Copia local eliminada",
       saveOfflineTip: "Guardar en este dispositivo para ver sin conexión",
       dlSecOffline: "Guardar en este dispositivo (sin conexión)",
-      localModalTitle: "📁 Estudiar desde este dispositivo",
-      localModalDesc: "Procesa chino simplificado, pinyin por colores, diccionario HSK y tarjetas directamente en tu dispositivo, incluso sin conexión.",
-      impTabVideo: "🎬 Video + subtítulos",
-      impTabText: "📝 Texto en chino",
-      impVideoLabel: "1. Archivo de video (.mp4, .mov, .webm)",
-      impZhLabel: "2. Subtítulos en chino (.srt o .vtt)",
-      impTrLabel: "3. Traducción en español o inglés (opcional, .srt/.vtt)",
-      impSaveCheck: "Guardar en este dispositivo para ver sin conexión",
-      impStartBtn: "Abrir con subtítulos triples",
-      impTextTitleLabel: "Título (opcional)",
-      impTextTitlePh: "Ej. Diálogo de viaje...",
-      impTextAreaLabel: "Pegá frases o texto en chino (una frase por línea)",
-      impTextAreaPh: "早上好，好久不见！\n我们明天去北京吧。",
-      impTextBtn: "Generar pinyin y tarjetas HSK",
-      impProcessing: "Procesando subtítulos y diccionario HSK...",
-      impNeedText: "Pegá al menos una línea en chino.",
-      impNoCues: "No encontré subtítulos válidos en ese archivo (.srt o .vtt).",
-      textStudyLabel: "Estudio de texto",
       downloadingPc: "Descargando en tu PC",
       cancel: "Cancelar",
       techDetails: "Ver detalles",
@@ -200,12 +180,10 @@
       q720: "720p (lighter)",
       qMax: "Best available (up to 4K)",
       addVideo: "+ Add video",
-      openLocalBtn: "📁 Device video",
       filterOffline: "📱 Offline",
       offlinePill: "📱 Offline mode",
-      offlineBannerText: "Offline mode: watch your saved videos or open files directly from this device.",
+      offlineBannerText: "Offline mode: watch the videos you saved on this device.",
       savedOfflineBadge: "📱 Offline",
-      localDeviceBadge: "📱 On device",
       saveOfflineBtn: "📥 Save for offline viewing",
       savingOfflinePct: (p) => `Saving offline (${p}%)...`,
       removeOfflineBtn: "✓ Saved offline (Remove local copy)",
@@ -213,24 +191,6 @@
       removedOfflineToast: "Local copy removed",
       saveOfflineTip: "Save on this device for offline viewing",
       dlSecOffline: "Save on this device (offline)",
-      localModalTitle: "📁 Study from this device",
-      localModalDesc: "Generates simplified Chinese, tone-colored pinyin, HSK lookup and flashcards right on your device, even offline.",
-      impTabVideo: "🎬 Video + subtitles",
-      impTabText: "📝 Chinese text",
-      impVideoLabel: "1. Video file (.mp4, .mov, .webm)",
-      impZhLabel: "2. Chinese subtitles (.srt or .vtt)",
-      impTrLabel: "3. Spanish or English translation (optional, .srt/.vtt)",
-      impSaveCheck: "Save on this device for offline viewing",
-      impStartBtn: "Open with triple subtitles",
-      impTextTitleLabel: "Title (optional)",
-      impTextTitlePh: "e.g. Travel dialogue...",
-      impTextAreaLabel: "Paste Chinese lines or text (one line per sentence)",
-      impTextAreaPh: "早上好，好久不见！\n我们明天去北京吧。",
-      impTextBtn: "Generate pinyin & HSK cards",
-      impProcessing: "Processing subtitles & HSK dictionary...",
-      impNeedText: "Paste at least one line in Chinese.",
-      impNoCues: "No valid subtitles found in that .srt or .vtt file.",
-      textStudyLabel: "Text study",
       downloadingPc: "Downloading on your PC",
       cancel: "Cancel",
       techDetails: "Details",
@@ -602,7 +562,7 @@
       out.push({
         id: off.id,
         titulo: off.titulo,
-        canal: off.canal || (off.source === "local" ? t("localDeviceBadge") : ""),
+        canal: off.canal || "",
         duracion: off.duracion || 0,
         tamano: off.tamano || 0,
         estado: "listo",
@@ -610,7 +570,7 @@
         has_video: off.has_video,
         has_subs: off.has_subs,
         thumb_url: off.thumb_data_url || "/youtube/icono-192.png",
-        origen_chino: off.source === "local" ? t("localDeviceBadge") : t("savedOfflineBadge"),
+        origen_chino: t("savedOfflineBadge"),
         saved_offline: true,
         local_only: true,
         source: off.source,
@@ -955,7 +915,7 @@
         has_video: Boolean(blobUrl),
         has_subs: Boolean(rec.cues && rec.cues.length),
         video_url: blobUrl,
-        origen_chino: rec.video_blob ? t("savedOfflineBadge") : t("textStudyLabel"),
+        origen_chino: t("savedOfflineBadge"),
         text_only: !rec.video_blob,
       },
     };
@@ -1666,12 +1626,12 @@
       if (!chip) return;
       state.filterStatus = chip.dataset.filter;
       document.querySelectorAll("#statusFilters .chip").forEach((c) => c.classList.toggle("active", c === chip));
-      if (state.overview) renderLibrary(state.overview.videos || []);
+      renderLibrary((state.overview && state.overview.videos) || []);
     });
 
     $("searchInput").addEventListener("input", (e) => {
       state.search = e.target.value;
-      if (state.overview) renderLibrary(state.overview.videos || []);
+      renderLibrary((state.overview && state.overview.videos) || []);
     });
 
     $("videoGrid").addEventListener("click", async (e) => {
@@ -1926,94 +1886,6 @@
         link.click();
         setTimeout(() => URL.revokeObjectURL(u), 2000);
       });
-    });
-
-    // Modal de importar video o texto local del dispositivo
-    $("openLocalImportBtn").addEventListener("click", () => {
-      $("localImportStatus").style.display = "none";
-      $("localImportModal").style.display = "flex";
-    });
-    $("localImportTabs").addEventListener("click", (e) => {
-      const btn = e.target.closest("[data-import-tab]");
-      if (!btn) return;
-      const tab = btn.dataset.importTab;
-      document.querySelectorAll("#localImportTabs .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
-      $("localVideoForm").style.display = tab === "video" ? "block" : "none";
-      $("localTextForm").style.display = tab === "text" ? "block" : "none";
-    });
-    $("localVideoForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      if (!window.ChinoOffline) return;
-      const vf = $("localVideoFile").files && $("localVideoFile").files[0];
-      const zf = $("localZhFile").files && $("localZhFile").files[0];
-      const tf = $("localTrFile").files && $("localTrFile").files[0];
-      if (!vf || !zf) return;
-      const stEl = $("localImportStatus");
-      const btn = $("localVideoSubmitBtn");
-      btn.disabled = true;
-      stEl.textContent = t("impProcessing");
-      stEl.style.display = "block";
-      try {
-        const zhText = await zf.text();
-        const trText = tf ? await tf.text() : "";
-        const rec = await window.ChinoOffline.importLocalVideo({
-          videoFile: vf,
-          zhSrtText: zhText,
-          esSrtText: state.uiLang === "en" ? "" : trText,
-          enSrtText: state.uiLang === "en" ? trText : "",
-          dictUrl: "/app/mandarin-dict.json",
-          persist: $("localSaveCheck").checked,
-        });
-        if (!rec.cues.length) {
-          stEl.textContent = t("impNoCues");
-          return;
-        }
-        $("localImportModal").style.display = "none";
-        $("localVideoForm").reset();
-        await refreshOfflineSummaries();
-        await openOfflineRecord(rec, "transcript");
-      } catch (err) {
-        stEl.textContent = err.message || "Error";
-      } finally {
-        btn.disabled = false;
-      }
-    });
-    $("localTextForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      if (!window.ChinoOffline) return;
-      const raw = ($("localTextArea").value || "").trim();
-      if (!raw) {
-        showToast(t("impNeedText"));
-        return;
-      }
-      const btn = $("localTextSubmitBtn");
-      btn.disabled = true;
-      try {
-        const dict = await window.ChinoOffline.loadDict("/app/mandarin-dict.json");
-        const cues = window.ChinoOffline.buildCuesFromPlainText(raw, dict);
-        const palabras = window.ChinoOffline.extractVocabFromCues(cues, { hskMax: 6, dict });
-        const title = ($("localTextTitle").value || "").trim() || t("textStudyLabel");
-        const rec = {
-          id: "loc_txt_" + Date.now().toString(36),
-          source: "local",
-          titulo: title,
-          canal: t("textStudyLabel"),
-          duracion: 0,
-          tamano: 0,
-          saved_at: Date.now(),
-          thumb_data_url: "",
-          video_blob: null,
-          cues,
-          has_en: false,
-          vocab: { video_id: "loc_txt", ready: true, total: palabras.length, palabras },
-        };
-        $("localImportModal").style.display = "none";
-        await openOfflineRecord(rec, "transcript");
-      } catch (err) {
-        showToast(err.message || "Error");
-      } finally {
-        btn.disabled = false;
-      }
     });
 
     $("openTvModalBtn").addEventListener("click", () => { $("tvModal").style.display = "flex"; });

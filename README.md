@@ -3,7 +3,6 @@
 Aprendé chino mandarín simplificado mirando cualquier video de YouTube, películas o series con **subtítulos triples** (`中文` + pinyin con colores por tono + Español o Inglés), diccionario HSK al tocar y tarjetas para Anki.
 
 - **Sitio web:** https://pablowdev.github.io/chino-tv/
-- **Versión web para celular (Android e iPhone):** https://pablowdev.github.io/chino-tv/app/
 - **Descargar para Windows 10/11 (gratis):** https://github.com/pablowdev/chino-tv/releases/latest/download/Chino-TV-Setup.exe
 
 ## Qué incluye
