@@ -7,7 +7,7 @@
   <title>Chino TV · Aprender mandarín mirando videos</title>
   <link rel="manifest" href="/youtube/app.webmanifest">
   <link rel="icon" href="/youtube/icono-192.png" type="image/png">
-  <link rel="stylesheet" href="/app/styles.css?v=11">
+  <link rel="stylesheet" href="/app/styles.css?v=15">
 </head>
 <body>
   <!-- ==================== PANTALLA DE ACCESO CON CLAVE ==================== -->
@@ -21,7 +21,7 @@
     <div class="login-card">
       <div class="login-logo">中</div>
       <h1>Chino TV</h1>
-      <p class="muted small" data-i18n="loginDesc">Ingresá tu clave personal para acceder a tu biblioteca.</p>
+      <p class="muted small" id="loginPwdDesc" data-i18n="loginDesc">Ingresá tu clave personal para acceder a tu biblioteca.</p>
       <form id="loginForm" class="login-form">
         <div class="login-input-wrap">
           <input id="loginPasswordInput" type="password" data-i18n-placeholder="loginPlaceholder" placeholder="Clave personal..." autocomplete="current-password" required>
@@ -33,6 +33,7 @@
         <div id="loginError" class="login-error" style="display:none;"></div>
         <button type="submit" class="btn btn-primary btn-block" id="loginSubmitBtn" data-i18n="loginBtn">Entrar</button>
       </form>
+      <p class="muted small" style="margin:14px 0 0;" data-i18n="loginQrHint">Para entrar desde el celular, escaneá el código QR que muestra la ventana de Chino TV en tu PC.</p>
     </div>
   </section>
 
@@ -377,14 +378,15 @@
       <div class="stremio-hero-box">
         <p class="small" style="margin:0 0 10px;" data-i18n="tvSimpleSteps">Abrí Stremio con tu cuenta iniciada (la misma de tu tele) y tocá el botón de abajo. Instala los 4 modos de subtítulos y tu fila «Chino TV» de una sola vez:</p>
         <div class="stremio-pills">
-          <span class="stremio-pill">1. 中文 + Pinyin + Español</span>
-          <span class="stremio-pill">2. 中文 + Pinyin</span>
-          <span class="stremio-pill">3. 中文 + Español</span>
-          <span class="stremio-pill">4. 中文 solo</span>
+          <span class="stremio-pill">中文 + Pinyin + Español</span>
+          <span class="stremio-pill">中文 + Pinyin</span>
+          <span class="stremio-pill">中文 + Español</span>
+          <span class="stremio-pill">中文 solo</span>
           <span class="stremio-pill" data-i18n="tvPillRow">🎬 Tu fila «Chino TV»</span>
         </div>
         <a id="stremioPrimaryBtn" class="btn btn-primary btn-block" href="#" target="_blank" rel="noopener" data-i18n="tvPrimaryBtn">📺 Instalar Chino TV en Stremio</a>
-        <p class="muted tiny" style="margin:10px 0 0; text-align:center;" data-i18n="tvOrderNote">En la tele aparecen dentro de Subtítulos → Chino / 中文 en ese mismo orden.</p>
+        <p class="muted tiny" style="margin:10px 0 0; text-align:center;" data-i18n="tvOrderNote">En la tele los elegís en Subtítulos, en la lista de idiomas: «Completo» (los 3), «Pinyin» (chino y pinyin), «Bilingue» (chino y español) o «Chino» (solo chino).</p>
+        <p class="tiny" id="stremioAddrNote" style="display:none; margin:8px 0 0; text-align:center; color:#e3b341;"></p>
       </div>
 
       <details class="modal-details">
@@ -406,7 +408,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="/app/offline.js?v=11"></script>
-  <script src="/app/app.js?v=11"></script>
+  <script src="/app/offline.js?v=15"></script>
+  <script src="/app/app.js?v=15"></script>
 </body>
 </html>

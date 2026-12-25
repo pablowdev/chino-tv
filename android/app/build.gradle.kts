@@ -11,6 +11,12 @@ kotlin {
     }
 }
 
+// La version es la misma que la de la PC: sale de server.py. -PappVersion y -PupdateUrl son solo para probar las actualizaciones.
+val appVersion = (findProperty("appVersion") as String?)
+    ?: Regex("(?m)^VERSION = \"([0-9.]+)\"").find(rootDir.resolve("../server.py").readText())!!.groupValues[1]
+val updateUrl = (findProperty("updateUrl") as String?)
+    ?: "https://github.com/pablowdev/chino-tv/releases/latest/download/version.json"
+
 android {
     namespace = "com.chinotv.app"
     compileSdk = 36
@@ -19,8 +25,13 @@ android {
         applicationId = "com.chinotv.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 20701
-        versionName = "2.7.1"
+        versionCode = appVersion.split(".").map { it.toInt() }.let { (a, b, c) -> a * 10_000 + b * 100 + c }
+        versionName = appVersion
+        buildConfigField("String", "UPDATE_URL", "\"$updateUrl\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     val ksPath = System.getenv("CHINOTV_KEYSTORE") ?: ""

@@ -53,7 +53,7 @@ PORT = int(os.environ.get("PORT", "7010"))
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")
 OS_ADDON = "https://opensubtitles-v3.strem.io"
 CINEMETA = "https://v3-cinemeta.strem.io"
-VERSION = "2.7.0"
+VERSION = "2.11.0"
 DATA_VERSION = 3  # cambiarlo invalida la cache de subtitulos procesados
 LANG = "zho"  # codigo ISO real: la tele lo muestra dentro del grupo "Chino / 中文"
 
@@ -198,14 +198,53 @@ class Model:
             raise RuntimeError(f"falta el modelo {src}->{dst}")
         self.sp = sentencepiece.SentencePieceProcessor(model_file=os.path.join(folder, "sentencepiece.model"))
         threads = max(1, (os.cpu_count() or 2) - 1)
-        self.tr = ctranslate2.Translator(os.path.join(folder, "model"), device="cpu", inter_threads=1, intra_threads=threads)
+        self.folder = os.path.join(folder, "model")
+        self.tr = ctranslate2.Translator(self.folder, device="cpu", inter_threads=1, intra_threads=threads)
 
     def translate(self, texts):
         if not texts:
             return []
         toks = [self.sp.encode(t, out_type=str) for t in texts]
-        res = self.tr.translate_batch(toks, beam_size=2, max_batch_size=32, replace_unknowns=True)
-        return [self.sp.decode(r.hypotheses[0]).strip() for r in res]
+        res = gpu_translate(self.folder, toks) if len(toks) >= GPU_MIN_LINES else None
+        if res is None:
+            res = [r.hypotheses[0] for r in self.tr.translate_batch(toks, beam_size=2, max_batch_size=32, replace_unknowns=True)]
+        return [self.sp.decode(r).strip() for r in res]
+
+
+GPU_MIN_LINES = 150  # con menos, el procesador termina antes
+_gpu = {"no_hasta": 0.0}
+
+
+def gpu_translate(folder, toks):
+    """Una pelicula entera (2.200 lineas) tarda 87 s en el procesador y 1,4 s en la placa NVIDIA. Cloudflare corta a los 100 s,
+    asi que por la direccion fija la diferencia importa. Va en un programa aparte: al terminar libera la placa, y si falla no
+    arrastra al addon. Devuelve None si no se pudo, y entonces traduce el procesador."""
+    if time.time() < _gpu["no_hasta"]:
+        return None
+    try:
+        p = subprocess.run([sys.executable, os.path.abspath(__file__), "--traducir-en-placa", folder], input=json.dumps(toks).encode("ascii"),
+                           capture_output=True, timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if p.returncode == 0:
+            res = json.loads(p.stdout)
+            if len(res) == len(toks):
+                return res
+        motivo = (p.stderr.decode("utf-8", "replace").strip().splitlines() or [f"codigo {p.returncode}"])[-1]
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        motivo = repr(e)
+    _gpu["no_hasta"] = time.time() + 1800
+    log("Traducción: no pude usar la placa de video, uso el procesador:", motivo[:200])
+    return None
+
+
+def gpu_translate_main(folder):
+    """El programa aparte: lee las lineas por la entrada y las devuelve traducidas por la salida."""
+    _cuda_dlls()
+    import ctranslate2
+
+    tr = ctranslate2.Translator(folder, device="cuda", compute_type="int8_float16")
+    res = tr.translate_batch(json.loads(sys.stdin.buffer.read()), beam_size=2, max_batch_size=512, replace_unknowns=True)
+    sys.stdout.buffer.write(json.dumps([r.hypotheses[0] for r in res]).encode("ascii"))
+    sys.stdout.buffer.flush()
 
 
 _tools = {}
@@ -1768,8 +1807,9 @@ DE_PRUEBA = re.compile(r"curl|wget|powershell|python", re.I)
 
 class H(BaseHTTPRequestHandler):
     def base(self):
+        """La direccion por la que llego el pedido: los enlaces que se le contestan tienen que seguir por ahi."""
         prefix = getattr(self, "_token_prefix", "")
-        if PUBLIC_URL:
+        if PUBLIC_URL and not web_app.is_cloudflare_request(self):
             return PUBLIC_URL + prefix
         host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host", f"127.0.0.1:{PORT}")
         proto = self.headers.get("X-Forwarded-Proto") or ("http" if host.startswith(("127.", "localhost")) else "https")
@@ -2002,8 +2042,9 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         line = fmt % args
         # cada salto del video es un pedido: no ensuciar el registro
-        if any(x in line for x in ("/youtube/video/", "/youtube/icono", "/youtube/miniatura", "GET /estado ", "GET /api/web/overview ", "GET /api/web/auth/status ")):
+        if any(x in line for x in ("/youtube/video/", "/youtube/icono", "/youtube/miniatura", "GET /estado ", "GET /api/web/overview ", "GET /api/web/auth/status ", "GET /api/web/local/")):
             return
+        line = re.sub(r"(/t/|[?&]k=)[A-Za-z0-9_-]{12,64}", r"\1***", line)  # la clave no queda escrita en el registro
         log(self.address_string(), line)
 
 
@@ -2030,6 +2071,9 @@ def abrir_servidor(espera=12):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--traducir-en-placa"]:
+        gpu_translate_main(sys.argv[2])
+        sys.exit(0)
     if "--public" in sys.argv:
         PUBLIC_URL = sys.argv[sys.argv.index("--public") + 1].rstrip("/")
     if sys.stdout is None:  # arrancado con pythonw (sin ventana): registrar en archivo

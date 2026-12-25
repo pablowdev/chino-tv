@@ -38,7 +38,8 @@ COLOR_TO_TONE = {
 }
 FONT_TAG_RE = re.compile(r'<font\s+color="([^"]+)">(.*?)</font>', re.I | re.S)
 
-DOWNLOADER_PORTS = (8766, 8765)
+DOWNLOADER_PORTS = (8766,)  # el 8765 no: es de AnkiConnect, y ahi escuchaba el descargador viejo, abierto a toda la red
+LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 SESSION_COOKIE = "chinotv_session"
 SESSION_REMEMBER_SEC = 30 * 24 * 3600
 SESSION_SHORT_SEC = 12 * 3600
@@ -50,6 +51,9 @@ PUBLIC_PATHS = {
     "/api/web/auth/status", "/api/web/auth/login", "/api/web/auth/logout", "/api/web/pair",
 }
 TOKEN_PREFIX_RE = re.compile(r"^/t/([A-Za-z0-9_-]{12,64})(/.*)?$")
+# Lo unico que abre la clave de la tele: el addon y lo que el addon muestra. No deja ver la biblioteca ni cambiar nada.
+ADDON_PATHS_RE = re.compile(r"/stremio/.+|/(?:completo|pinyin|espanol|hanzi)/srt/.+|/youtube/(?:video|miniatura)/[^/]+|/youtube/icono-\d+\.png")
+_claves_lock = threading.Lock()
 _login_fails = {}
 _login_lock = threading.Lock()
 _gloss_cache = {}
@@ -264,13 +268,20 @@ def verify_password(password, seg):
 
 
 def _read_config_file(datos_dir):
+    """config.json del disco. Si existe pero no se puede leer, falla en vez de devolver {}: quien llama la vuelve a
+    escribir, y se perderian los ajustes del usuario y cambiaria la clave sin que nadie lo pida."""
     path = os.path.join(datos_dir, "config.json")
-    try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
+    for intento in range(6):
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                data = json.load(f)
             return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError):
+            if intento == 5:
+                raise
+            time.sleep(0.05)  # otro programa la esta reemplazando justo ahora
 
 
 def _write_config_file(datos_dir, obj):
@@ -278,7 +289,14 @@ def _write_config_file(datos_dir, obj):
     path = os.path.join(datos_dir, "config.json")
     with open(path + ".tmp", "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False, indent=1)
-    os.replace(path + ".tmp", path)
+    for intento in range(6):
+        try:
+            os.replace(path + ".tmp", path)
+            return
+        except PermissionError:  # Windows no deja reemplazarla mientras otro la lee
+            if intento == 5:
+                raise
+            time.sleep(0.05)
 
 
 def set_access_password(datos_dir, password, active=True, pedir_en_local=None):
@@ -330,21 +348,38 @@ def ensure_stremio_token(datos_dir):
 
 def ensure_auto_pairing_security(datos_dir, active=True):
     """Activa la proteccion automatica por token QR (sin obligar al usuario a inventar ni escribir claves)."""
+    with _claves_lock:  # dos pedidos a la vez no pueden inventar dos claves distintas
+        conf = _read_config_file(datos_dir)
+        seg = dict(conf.get("seguridad") or {})
+        changed = False
+        if not seg.get("secreto_sesion"):
+            seg["secreto_sesion"] = secrets.token_hex(32)
+            changed = True
+        for clave in ("token_stremio", "clave_tele"):  # la del QR y la que va en el enlace de Stremio
+            if not seg.get(clave):
+                seg[clave] = secrets.token_urlsafe(18)
+                changed = True
+        if bool(seg.get("activa")) != bool(active):
+            seg["activa"] = bool(active)
+            changed = True
+        if changed:
+            conf["seguridad"] = seg
+            _write_config_file(datos_dir, conf)
+        return seg
+
+
+def renew_access_keys(datos_dir):
+    """Cambia la clave del QR, cierra las sesiones y anula la clave escrita de versiones anteriores (ya no hay donde
+    cambiarla): nada de lo que servia para entrar desde afuera sigue sirviendo, salvo la clave de la tele, que solo deja
+    ver y esta guardada en Stremio (para cambiarla: borrar `clave_tele` de config.json y reinstalar el addon)."""
     conf = _read_config_file(datos_dir)
     seg = dict(conf.get("seguridad") or {})
-    changed = False
-    if not seg.get("secreto_sesion"):
-        seg["secreto_sesion"] = secrets.token_hex(32)
-        changed = True
-    if not seg.get("token_stremio"):
-        seg["token_stremio"] = secrets.token_urlsafe(18)
-        changed = True
-    if bool(seg.get("activa")) != bool(active):
-        seg["activa"] = bool(active)
-        changed = True
-    if changed:
-        conf["seguridad"] = seg
-        _write_config_file(datos_dir, conf)
+    seg["token_stremio"] = secrets.token_urlsafe(18)
+    seg["secreto_sesion"] = secrets.token_hex(32)
+    seg["clave_hash"] = seg["clave_salt"] = ""
+    seg["pedir_en_local"] = False  # sin clave escrita, esta PC se quedaria sin forma de entrar
+    conf["seguridad"] = seg
+    _write_config_file(datos_dir, conf)
     return seg
 
 
@@ -383,11 +418,38 @@ def security_active(srv):
     )
 
 
+def _host_name(value):
+    """'127.0.0.1:7010', '[::1]:7010' o 'https://sitio:443' -> solo el nombre, en minusculas."""
+    try:
+        return (urllib.parse.urlsplit(value if "//" in value else "//" + value).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def is_foreign_page(handler):
+    """True si el pedido lo hizo OTRA pagina web abierta en el navegador. El panel, la tele y la app de Android no
+    mandan estos encabezados, y Chino TV en el navegador es la misma pagina."""
+    hdrs = handler.headers
+    site = (hdrs.get("Sec-Fetch-Site") or "").strip().lower()
+    if site:
+        return site not in ("same-origin", "none")
+    origin = (hdrs.get("Origin") or "").strip().lower()
+    if not origin:
+        return False
+    propios = [h.lower() for h in (hdrs.get("Host"), hdrs.get("X-Forwarded-Host")) if h]
+    if origin.split("//")[-1] in propios:
+        return False
+    # en esta PC tambien tiene que coincidir el puerto; afuera el proxy puede no informarlo
+    return _host_name(origin) in LOCAL_HOSTS or _host_name(origin) not in [_host_name(h) for h in propios]
+
+
 def is_remote_request(handler):
     """True si el pedido vino de otra maquina o a traves de un proxy/tunel (Cloudflare/Tailscale)."""
     hdrs = handler.headers
     if hdrs.get("CF-Connecting-IP") or hdrs.get("X-Forwarded-For") or hdrs.get("X-Forwarded-Host"):
         return True
+    if hdrs.get("Host") and _host_name(hdrs["Host"]) not in LOCAL_HOSTS:
+        return True  # un sitio ajeno que hace apuntar su nombre a esta PC
     ip = (handler.client_address[0] if getattr(handler, "client_address", None) else "") or ""
     return ip not in ("127.0.0.1", "::1", "localhost")
 
@@ -413,10 +475,15 @@ def _session_cookie_from(handler):
     return morsel.value if morsel else ""
 
 
+def is_cloudflare_request(handler):
+    """True si el pedido entro por internet: por el tunel o por la direccion fija, que tambien termina en el tunel."""
+    return bool(handler.headers.get("CF-Connecting-IP") or handler.headers.get("CF-Ray"))
+
+
 def is_tailscale_request(handler):
     """True si el pedido entro por Tailscale Serve privado (y NO por Cloudflare Tunnel)."""
     hdrs = handler.headers
-    if hdrs.get("CF-Connecting-IP") or hdrs.get("CF-Ray"):
+    if is_cloudflare_request(handler):
         return False
     if hdrs.get("Tailscale-User-Login"):
         return True
@@ -434,8 +501,8 @@ def _header_token_from(handler):
     return ""
 
 
-def _token_matches(candidate, seg):
-    expected = (seg or {}).get("token_stremio") or ""
+def _token_matches(candidate, seg, clave="token_stremio"):
+    expected = (seg or {}).get(clave) or ""
     return bool(candidate and expected and hmac.compare_digest(candidate, expected))
 
 
@@ -457,6 +524,21 @@ def check_auth(handler, srv):
     return False, "none"
 
 
+def _reject(handler, code, **data):
+    """Responde que no, despues de leer lo que mandaron: si no, Windows corta la conexion y del otro lado se ve
+    "sin conexion" en vez del motivo."""
+    try:
+        left = min(int(handler.headers.get("Content-Length") or 0), 1_000_000)
+        while left > 0:
+            chunk = handler.rfile.read(min(left, 65536))
+            if not chunk:
+                break
+            left -= len(chunk)
+    except (OSError, ValueError):
+        pass
+    handler.send(code, json.dumps(data, ensure_ascii=False))
+
+
 def prepare_and_authorize(handler, srv, path):
     """Limpia prefijo /t/<token> (para Stremio) y exige clave cuando la seguridad esta activa.
     Devuelve el path real si puede seguir, o None si ya respondio 401."""
@@ -466,30 +548,33 @@ def prepare_and_authorize(handler, srv, path):
 
     m = TOKEN_PREFIX_RE.match(path)
     if m:
-        tok, rest = m.group(1), (m.group(2) or "/")
-        expected = seg.get("token_stremio") or ""
-        if expected and hmac.compare_digest(tok, expected):
-            handler._token_auth = True
-            handler._token_prefix = f"/t/{tok}"
-            path = rest
-        else:
-            handler.send(401, '{"error":"Token inválido"}')
-            return None
+        tok, path = m.group(1), (m.group(2) or "/")
+        handler._token_prefix = f"/t/{tok}"
+        if _token_matches(tok, seg, "clave_tele") and handler.command != "POST" and ADDON_PATHS_RE.fullmatch(path):
+            return path
+        if not _token_matches(tok, seg):
+            return _reject(handler, 401, error="Token inválido")
+        handler._token_auth = True
+
+    # Stremio si puede pedir el addon desde su pagina; la biblioteca, los ajustes y la clave son solo de Chino TV
+    if (path.startswith("/api/web/") or handler.command == "POST") and is_foreign_page(handler):
+        if not (handler._token_auth or _token_matches(_header_token_from(handler), seg)):
+            return _reject(handler, 403, error="Otra página web no puede usar Chino TV.")
 
     if not security_active(srv):
         return path
 
     if path in PUBLIC_PATHS:
         return path
-    if path in ("/estado", "/api/web/local/pairing-token") and not is_remote_request(handler):
+    if path in ("/estado", "/api/web/local/pairing-token", "/api/web/local/renew-key") and not is_remote_request(handler):
         return path
 
     ok, _via = check_auth(handler, srv)
     if ok:
         return path
 
-    handler.send(401, '{"error":"Requiere clave personal","auth_required":true}')
-    return None
+    msg = "El código QR cambió. Volvé a escanearlo desde Chino TV en tu PC." if _header_token_from(handler) else "Requiere clave personal"
+    return _reject(handler, 401, error=msg, auth_required=True, con_clave=bool(seg.get("clave_hash")))
 
 
 def _rate_limited(ip):
@@ -581,20 +666,51 @@ def _anki_done_ids(srv):
     return set(done.keys()), set(pend.keys())
 
 
-def _stremio_addons(srv, base):
+# Stremio para Android (tele incluida) titula cada subtítulo con el nombre del addon: los 4 dirían «Chino TV». Pero le da un
+# renglón a cada idioma y, si no conoce el código, lo muestra con la primera letra en mayúscula: con un código por modo,
+# cada uno tiene su renglón. Visto en la tele: tiene que ser una sola palabra de 5 a 8 letras, sin tilde, ñ ni números. Con
+# guiones se ve lindo («Chino (con_Pinyin)»), pero Stremio toma a todos esos por el mismo idioma y deja uno solo.
+STREMIO_ANDROID_LANGS = {"completo": "completo", "pinyin": "pinyin", "espanol": "bilingue", "hanzi": "chino"}
+STREMIO_ANDROID_HELP = "«Completo» (los 3), «Pinyin» (chino y pinyin), «Bilingue» (chino y español) o «Chino» (solo chino)"
+
+
+STREMIO_NOTES = {
+    "temporal": "Ojo: esta dirección cambia cada vez que se reinicia Chino TV en tu PC. Si la tele deja de encontrar el addon, volvé a instalarlo desde acá.",
+    "esta_pc": "Este enlace sirve solo para Stremio en esta PC. Para la tele, usá «Conectar Stremio en la TV» en la ventana de Chino TV.",
+}
+
+
+def _stremio_addons(srv, base, is_remote=False):
+    """Enlace para instalar en Stremio. `direccion`: "fija" (sirve siempre), "temporal" (la del tunel, cambia en cada
+    arranque) o "esta_pc". Si hace falta clave va la de la tele: cambiar el QR no la deja sin addon."""
+    seg = _security_cfg(srv)
+    base = (srv.cfg().get("direccion_fija") or "").rstrip("/") or re.sub(r"/t/[A-Za-z0-9_-]{12,64}$", "", base)
+    host = _host_name(base)
+    if host in LOCAL_HOSTS and not is_remote:
+        direccion, con_clave = "esta_pc", bool(seg.get("pedir_en_local"))
+    elif host.endswith(".ts.net"):
+        direccion, con_clave = "fija", bool(seg.get("pedir_en_tailscale"))
+    else:
+        direccion, con_clave = ("temporal" if host.endswith(".trycloudflare.com") else "fija"), True
+    if con_clave and seg.get("activa"):
+        base = f"{base}/t/{seg.get('clave_tele') or ensure_auto_pairing_security(srv.DATOS)['clave_tele']}"
+    install = lambda man: "https://web.stremio.com/#/addons?addon=" + urllib.parse.quote(man, safe="")
     allinone_man = f"{base}/stremio/manifest.json"
     return [{
         "key": "allinone",
         "primary": True,
+        "direccion": direccion,
         "name": "Chino TV",
-        "description": "Incluye los 4 modos de subtítulos (中文+Pinyin+Español, 中文+Pinyin, 中文+Español y 中文 solo) y tu fila «Chino TV» con tus videos.",
+        "description": "Los 4 modos de subtítulos y tu fila «Chino TV» con tus videos.",
         "manifest": allinone_man,
-        "install_url": "https://web.stremio.com/#/addons?addon=" + urllib.parse.quote(allinone_man, safe=""),
+        "install_url": install(allinone_man),
     }]
 
 
-def _stremio_install_page(srv, base):
-    primary = _stremio_addons(srv, base)[0]
+def _stremio_install_page(srv, base, is_remote=False):
+    primary = _stremio_addons(srv, base, is_remote)[0]
+    aviso = STREMIO_NOTES.get(primary["direccion"], "")
+    aviso = f'<p class="note" style="color:#e3b341">{html.escape(aviso)}</p>' if aviso else ""
     return f"""<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0b0f17">
@@ -615,26 +731,27 @@ p{{color:#93a1b8;line-height:1.5;font-size:.94rem;margin:8px 0 14px}}
 <div class="brand"><div class="mark">中</div><h1>Conectar Chino TV con Stremio</h1></div>
 <p>Asegurate de tener tu sesión de Stremio iniciada (la misma de tu tele) y tocá el botón de abajo. Instala todo junto de una sola vez:</p>
 <div class="tags">
-  <span class="tag">1. 中文 + Pinyin + Español</span>
-  <span class="tag">2. 中文 + Pinyin</span>
-  <span class="tag">3. 中文 + Español</span>
-  <span class="tag">4. 中文 solo</span>
+  <span class="tag">中文 + Pinyin + Español</span>
+  <span class="tag">中文 + Pinyin</span>
+  <span class="tag">中文 + Español</span>
+  <span class="tag">中文 solo</span>
   <span class="tag">🎬 Tu fila «Chino TV»</span>
 </div>
 <a class="btn" href="{html.escape(primary["install_url"])}">📺 Instalar Chino TV en Stremio</a>
-<p class="note">En la tele aparecen dentro de Subtítulos → Chino / 中文 en ese mismo orden.</p>
+<p class="note">En la tele los elegís en Subtítulos, en la lista de idiomas: {STREMIO_ANDROID_HELP}.</p>
+{aviso}
 </div></body></html>"""
 
 
 def _handle_stremio_allinone(handler, srv, path):
-    """Addon unificado /stremio/*: instala los 4 modos de subtítulos + catálogo/streams de Chino TV de una sola vez."""
+    """Addon unificado /stremio/*: subtítulos + catálogo/streams de Chino TV de una sola vez."""
     if path == "/stremio/manifest.json":
         base = handler.base()
         handler.send_json({
             "id": "org.chinotv.addon",
             "version": srv.VERSION,
             "name": "Chino TV",
-            "description": "Los 4 modos de subtítulos (中文+Pinyin+Español, 中文+Pinyin, 中文+Español, 中文 solo) y tus videos de Chino TV en un solo complemento.",
+            "description": "Los 4 modos de subtítulos (中文+Pinyin+Español, 中文+Pinyin, 中文+Español, 中文 solo) y tus videos de Chino TV.",
             "logo": f"{base}/youtube/icono-192.png",
             "resources": [
                 "catalog",
@@ -660,12 +777,17 @@ def _handle_stremio_allinone(handler, srv, path):
         if i is not None:
             srv.prewarm(kind, vid)
             qvid = urllib.parse.quote(vid)
+            # Van siempre los 4: el usuario quiere un solo addon con todas las opciones. Stremio en la PC y en la web manda
+            # Origin y muestra `label`; la app de Android no lo manda y se guía por el código de idioma.
+            android = not handler.headers.get("Origin")
+            srv.log("Stremio pide subtítulos desde", "Android" if android else "PC o web", "-", (handler.headers.get("User-Agent") or "sin nombre")[:80])
             for key in ("completo", "pinyin", "espanol", "hanzi"):
                 mode = srv.MODES[key]
                 subs.append({
                     "id": mode["name"],
                     "url": f"{handler.base()}/{key}/srt/{kind}/{qvid}/{i}.srt?v={srv.VERSION}",
-                    "lang": srv.LANG,
+                    "lang": STREMIO_ANDROID_LANGS[key] if android else srv.LANG,
+                    "label": mode["name"],
                 })
         handler.send_json({"subtitles": subs, "cacheMaxAge": 600})
         return True
@@ -713,10 +835,6 @@ def overview_data(srv, base, is_remote=False):
         reverse=True,
     )
     conf = srv.cfg()
-    seg = _security_cfg(srv)
-    stremio_base = base
-    if seg.get("activa") and seg.get("token_stremio") and "/t/" not in base:
-        stremio_base = f"{base}/t/{seg['token_stremio']}"
     folder_display = r"Videos\Chino TV" if is_remote else srv.local_folder()
     return {
         "version": srv.VERSION,
@@ -726,7 +844,7 @@ def overview_data(srv, base, is_remote=False):
         "colores_tono": bool(conf.get("colores_tono", True)),
         "anki_activo": bool(conf.get("anki", {}).get("activo", True)),
         "seguridad_activa": security_active(srv),
-        "stremio_addons": _stremio_addons(srv, stremio_base),
+        "stremio_addons": _stremio_addons(srv, base, is_remote),
         "downloader": downloader_status(),
         "videos": [_serialize_video(srv, e, anki_done, anki_pend) for e in vids],
     }
@@ -1200,7 +1318,7 @@ def handle_get(handler, srv, path):
         _serve_asset(handler, "index.html", "text/html; charset=utf-8")
         return True
     if path == "/instalar":
-        handler.send(200, _stremio_install_page(srv, handler.base()), "text/html; charset=utf-8")
+        handler.send(200, _stremio_install_page(srv, handler.base(), is_remote_request(handler)), "text/html; charset=utf-8")
         return True
     if path.startswith("/stremio/"):
         return _handle_stremio_allinone(handler, srv, path)
@@ -1245,6 +1363,7 @@ def handle_get(handler, srv, path):
         handler.send_json({
             "active": security_active(srv),
             "authenticated": ok,
+            "con_clave": bool(_security_cfg(srv).get("clave_hash")),  # si no, solo se entra escaneando el QR
             "via": via,
             "is_remote": is_remote_request(handler),
         })
@@ -1257,7 +1376,7 @@ def handle_get(handler, srv, path):
         seg = ensure_auto_pairing_security(srv.DATOS, active=True)
         if hasattr(srv, "_cfg") and isinstance(srv._cfg, dict):
             srv._cfg["mtime"] = -1.0
-        handler.send_json({"ok": True, "token": seg["token_stremio"]})
+        handler.send_json({"ok": True, "token": seg["token_stremio"], "tele": seg["clave_tele"]})
         return True
 
     if path == "/api/web/overview":
@@ -1432,6 +1551,16 @@ def handle_post(handler, srv, path):
             handler.send(403, '{"error":"Solo disponible desde esta PC"}')
             return True
         seg = ensure_auto_pairing_security(srv.DATOS, active=True)
+        if hasattr(srv, "_cfg") and isinstance(srv._cfg, dict):
+            srv._cfg["mtime"] = -1.0
+        handler.send_json({"ok": True, "token": seg["token_stremio"], "tele": seg["clave_tele"]})
+        return True
+
+    if path == "/api/web/local/renew-key":
+        if is_remote_request(handler):
+            handler.send(403, '{"error":"Solo disponible desde esta PC"}')
+            return True
+        seg = renew_access_keys(srv.DATOS)
         if hasattr(srv, "_cfg") and isinstance(srv._cfg, dict):
             srv._cfg["mtime"] = -1.0
         handler.send_json({"ok": True, "token": seg["token_stremio"]})

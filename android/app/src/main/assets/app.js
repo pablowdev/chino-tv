@@ -91,6 +91,21 @@
       fcTryOther: "Probá eligiendo otro filtro HSK.",
       fcDoneBadge: "¡Completado!",
       fcDoneDesc: "Repasaste todas las palabras de este filtro.",
+      updAsk: "Chino TV puede actualizarse sola. Android te va a pedir que lo permitas, una única vez.",
+      updAllow: "Permitir",
+      updReady: (v) => `Ya está la versión nueva (${v}).`,
+      updMetered: (v, mb) => `Hay una versión nueva (${v}). Pesa ${mb} MB: se baja sola cuando tengas Wi-Fi.`,
+      updBtn: "Actualizar ahora",
+      updDownloading: (p) => `Bajando la versión nueva... ${p}%`,
+      updInstalling: "Chino TV se cierra un momento para actualizarse. Volvé a abrirla en unos segundos.",
+      updCut: "No pude terminar de bajar la versión nueva. Fijate si tenés internet.",
+      updRetry: "Probar otra vez",
+      updFailed: "No pude instalar la versión nueva. Podés bajarla desde la página de Chino TV.",
+      updPage: "Abrir la página",
+      updLater: "Ahora no",
+      updVersion: (v) => `Versión ${v}`,
+      updVersionAuto: (v) => `Versión ${v} · se actualiza sola`,
+      updVersionNext: (v, n) => `Versión ${v} · la ${n} se instala sola cuando no estés usando la app`,
       settingsTitle: "⚙️ Cuenta y sincronización",
       ytSecTitle: "Cuenta de YouTube",
       ytSecDesc: "Necesaria si YouTube pide confirmar tu cuenta al traer los subtítulos. Queda guardada solo en tu teléfono.",
@@ -218,6 +233,21 @@
       fcTryOther: "Try another HSK level filter.",
       fcDoneBadge: "All done!",
       fcDoneDesc: "You reviewed every word in this filter.",
+      updAsk: "Chino TV can update itself. Android will ask you to allow it, just once.",
+      updAllow: "Allow",
+      updReady: (v) => `A new version is ready (${v}).`,
+      updMetered: (v, mb) => `There is a new version (${v}). It is ${mb} MB: it downloads by itself once you are on Wi-Fi.`,
+      updBtn: "Update now",
+      updDownloading: (p) => `Downloading the new version... ${p}%`,
+      updInstalling: "Chino TV closes for a moment to update. Open it again in a few seconds.",
+      updCut: "I couldn't finish downloading the new version. Check your internet connection.",
+      updRetry: "Try again",
+      updFailed: "The new version could not be installed. You can get it from the Chino TV page.",
+      updPage: "Open the page",
+      updLater: "Not now",
+      updVersion: (v) => `Version ${v}`,
+      updVersionAuto: (v) => `Version ${v} · updates by itself`,
+      updVersionNext: (v, n) => `Version ${v} · ${n} installs by itself when you are not using the app`,
       settingsTitle: "⚙️ Account & Sync",
       ytSecTitle: "YouTube account",
       ytSecDesc: "Needed if YouTube asks to confirm your account to read subtitles. Stored strictly on this phone.",
@@ -418,6 +448,7 @@
     });
     $("overlayPosBtn").textContent = state.overlayPos === "top" ? t("posTop") : t("posBottom");
     renderStatusPills();
+    renderUpdate();
     renderLibrary();
     if (state.activeVideoId && state.playback) {
       renderCurrentCueBox();
@@ -426,6 +457,34 @@
     } else {
       $("stageZh").textContent = t("playPrompt");
     }
+  }
+
+  // ---- Version nueva de la app ----
+  const DOWNLOAD_PAGE = "https://pablowdev.github.io/chino-tv/";
+
+  function renderUpdate() {
+    const native = window.ChinoAndroid;
+    const u = native && native.getUpdateState ? JSON.parse(native.getUpdateState()) : { version: state.env.version || "" };
+    let msg = "";
+    let btn = "";
+    if (u.stage === "installing") msg = t("updInstalling");
+    else if (u.stage === "downloading" && u.asked) msg = t("updDownloading", u.pct);
+    else if (u.stage === "cut") [msg, btn] = [t("updCut"), t("updRetry")];
+    else if (u.stage === "failed") [msg, btn] = [t("updFailed"), t("updPage")];
+    else if (u.stage === "ready" && !u.auto) [msg, btn] = [t("updReady", u.latest), t("updBtn")];
+    else if (u.stage === "available") [msg, btn] = [t("updMetered", u.latest, u.mb), t("updBtn")];
+    else if (u.can_ask) [msg, btn] = [t("updAsk"), t("updAllow")];
+
+    const key = `${u.latest || "permiso"}`; // "Ahora no" vale hasta la proxima version
+    const hidden = Boolean(btn) && localStorage.getItem("chinotv_update_later") === key;
+    $("updateBanner").style.display = msg && !hidden ? "flex" : "none";
+    $("updateMsg").textContent = msg;
+    $("updateActions").style.display = btn ? "flex" : "none";
+    $("updateBtn").textContent = btn;
+    $("updateBtn").dataset.page = u.stage === "failed" ? "1" : "";
+    $("updateLaterBtn").dataset.key = key;
+    $("appVersionLine").textContent = u.auto && u.stage === "ready" ? t("updVersionNext", u.version, u.latest)
+      : t(u.auto ? "updVersionAuto" : "updVersion", u.version);
   }
 
   function setUiLanguage(lang) {
@@ -1698,6 +1757,8 @@
       pairPcFromQr(payload.value);
     } else if (name === "qr_error" && payload && payload.message) {
       showToast(payload.message);
+    } else if (name === "update_state") {
+      renderUpdate();
     }
   };
 
@@ -1750,6 +1811,15 @@
     $("addForm").addEventListener("submit", (e) => {
       e.preventDefault();
       addYouTubeUrl($("urlInput").value);
+    });
+
+    $("updateBtn").addEventListener("click", () => {
+      if ($("updateBtn").dataset.page) window.ChinoAndroid.openExternalUrl(DOWNLOAD_PAGE);
+      else window.ChinoAndroid.updateApp();
+    });
+    $("updateLaterBtn").addEventListener("click", () => {
+      localStorage.setItem("chinotv_update_later", $("updateLaterBtn").dataset.key);
+      renderUpdate();
     });
 
     $("ytLoginBannerBtn").addEventListener("click", () => {

@@ -48,6 +48,7 @@ class ChinoBridge(
 
     private fun runAsync(cbId: Int, block: suspend () -> Any?) {
         scope.launch(Dispatchers.IO) {
+            AppUpdater.working.incrementAndGet()
             try {
                 val res = block()
                 resolveCb(cbId, true, res)
@@ -55,6 +56,8 @@ class ChinoBridge(
                 resolveCb(cbId, false, JSONObject().put("auth_required", true).put("message", e.message ?: "Requiere clave"))
             } catch (e: Exception) {
                 resolveCb(cbId, false, JSONObject().put("message", e.message ?: "Error inesperado"))
+            } finally {
+                AppUpdater.working.decrementAndGet()
             }
         }
     }
@@ -62,12 +65,20 @@ class ChinoBridge(
     @JavascriptInterface
     fun getEnvSync(): String {
         return JSONObject().apply {
-            put("version", "2.7.1")
+            put("version", AppUpdater.installedName(activity))
             put("media_base", "http://127.0.0.1:${mediaServer.port}")
             put("media_token", mediaServer.token)
             put("yt_logged_in", ytExtractor.hasYouTubeSession())
             put("pc", store.getPcConfigJson())
         }.toString()
+    }
+
+    @JavascriptInterface
+    fun getUpdateState(): String = AppUpdater.stateJson(activity).toString()
+
+    @JavascriptInterface
+    fun updateApp() {
+        activity.runOnUiThread { AppUpdater.update(activity) }
     }
 
     @JavascriptInterface

@@ -135,7 +135,9 @@
       tvSimpleSteps: "Abrí Stremio con tu cuenta iniciada (la misma de tu tele) y tocá el botón de abajo. Instala los 4 modos de subtítulos y tu fila «Chino TV» de una sola vez:",
       tvPillRow: "🎬 Tu fila «Chino TV»",
       tvPrimaryBtn: "📺 Instalar Chino TV en Stremio",
-      tvOrderNote: "En la tele aparecen dentro de Subtítulos → Chino / 中文 en ese mismo orden.",
+      tvOrderNote: "En la tele los elegís en Subtítulos, en la lista de idiomas: «Completo» (los 3), «Pinyin» (chino y pinyin), «Bilingue» (chino y español) o «Chino» (solo chino).",
+      tvAddrTemp: "Ojo: esta dirección cambia cada vez que se reinicia Chino TV en tu PC. Si la tele deja de encontrar el addon, volvé a instalarlo desde acá.",
+      tvAddrLocal: "Este enlace sirve solo para Stremio en esta PC. Para la tele, usá «Conectar Stremio en la TV» en la ventana de Chino TV.",
       tvLibSettings: "Ajustes de tu biblioteca (carpeta y playlist automática)",
       tvFolderTitle: "Carpeta sincronizada en tu PC",
       tvFolderPrefix: "Todo video que guardes en",
@@ -154,6 +156,7 @@
       playToInspectToast: "Reproducí el video hasta una línea con subtítulos",
       loginDesc: "Ingresá tu clave personal para acceder a tu biblioteca.",
       loginPlaceholder: "Clave personal...",
+      loginQrHint: "Para entrar desde el celular, escaneá el código QR que muestra la ventana de Chino TV en tu PC.",
       loginRemember: "Recordar en este dispositivo",
       loginBtn: "Entrar",
       logoutBtn: "Salir",
@@ -293,7 +296,9 @@
       tvSimpleSteps: "Open Stremio signed into your account (same one as your TV) and click below. It installs all 4 subtitle modes and your “Chino TV” video row all at once:",
       tvPillRow: "🎬 Your “Chino TV” row",
       tvPrimaryBtn: "📺 Install Chino TV in Stremio",
-      tvOrderNote: "On your TV they appear under Subtitles → Chinese / 中文 in that exact order.",
+      tvOrderNote: "On your TV, pick one under Subtitles, in the language list: “Completo” (all three lines), “Pinyin” (Chinese and pinyin), “Bilingue” (Chinese and Spanish) or “Chino” (Chinese only).",
+      tvAddrTemp: "Heads up: this address changes every time Chino TV restarts on your PC. If your TV stops finding the addon, install it again from here.",
+      tvAddrLocal: "This link only works for Stremio on this PC. For your TV, use “Conectar Stremio en la TV” in the Chino TV window.",
       tvLibSettings: "Library settings (folder & auto playlist)",
       tvFolderTitle: "Synced folder on your PC",
       tvFolderPrefix: "Any video you place in",
@@ -312,6 +317,7 @@
       playToInspectToast: "Play the video to a line with subtitles",
       loginDesc: "Enter your personal access key to open your library.",
       loginPlaceholder: "Personal key...",
+      loginQrHint: "To open it on your phone, scan the QR code shown in the Chino TV window on your PC.",
       loginRemember: "Remember this device",
       loginBtn: "Sign in",
       logoutBtn: "Log out",
@@ -398,7 +404,7 @@
     const r = await fetch(url, { cache: "no-store" });
     const data = await r.json();
     if (r.status === 401 && data.auth_required) {
-      showLoginScreen();
+      showLoginScreen(data.con_clave);
       throw new Error(data.error || "Requiere clave");
     }
     if (!r.ok) throw new Error(data.error || `Error ${r.status}`);
@@ -413,20 +419,21 @@
     });
     const data = await r.json();
     if (r.status === 401 && data.auth_required) {
-      showLoginScreen();
+      showLoginScreen(data.con_clave);
       throw new Error(data.error || "Requiere clave");
     }
     if (!r.ok) throw new Error(data.error || `Error ${r.status}`);
     return data;
   }
 
-  function showLoginScreen() {
+  function showLoginScreen(conClave = state.auth.con_clave) {
     state.auth.authenticated = false;
+    $("loginForm").style.display = $("loginPwdDesc").style.display = conClave ? "" : "none";
     $("loginView").style.display = "flex";
     $("appTopbar").style.display = "none";
     $("appMain").style.display = "none";
     $("loginError").style.display = "none";
-    setTimeout(() => { $("loginPasswordInput").focus(); }, 50);
+    if (conClave) setTimeout(() => { $("loginPasswordInput").focus(); }, 50);
   }
 
   function showAppShell() {
@@ -768,6 +775,10 @@
     const primaryBtn = $("stremioPrimaryBtn");
     if (primaryBtn && primary) {
       primaryBtn.href = primary.install_url;
+      const note = $("stremioAddrNote");
+      const key = { temporal: "tvAddrTemp", esta_pc: "tvAddrLocal" }[primary.direccion];
+      note.textContent = key ? t(key) : "";
+      note.style.display = key ? "block" : "none";
     }
   }
 

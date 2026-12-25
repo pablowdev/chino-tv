@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 import tkinter as tk
+import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
@@ -27,6 +28,7 @@ from tkinter import filedialog, messagebox, ttk
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import actualizador  # noqa: E402
 import qr_simple  # noqa: E402
 import tray_helper  # noqa: E402
 import web_app  # noqa: E402
@@ -56,6 +58,15 @@ AMBER = "#e3b341"
 BLUE = "#58a6ff"
 
 TRYCF_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com", re.I)
+TUNNEL_CONTROL_RE = re.compile(r"metrics server on (127\.0\.0\.1:\d+)", re.I)
+TUNNEL_CHECK_S = 30
+TUNNEL_DEAD_CHECKS = 4  # revisiones seguidas sin conexion, con internet andando, para darlo por perdido
+TUNNEL_RETRY_S = (10, 30, 60, 300)
+UPDATE_FIRST_S = 60  # la primera busqueda de versiones nuevas espera a que termine de arrancar todo
+UPDATE_EVERY_S = 2 * 3600
+UPDATE_RETRY_S = 15 * 60  # si no se pudo buscar: sin internet, por ejemplo
+UPDATE_IDLE_S = 5 * 60  # con la ventana abierta, cuanto tiene que llevar la PC sin tocar para actualizar
+FIXED_MAX_FAILURES = 3  # avisos fallidos a la direccion fija antes de ofrecer la del tunel, que cambia
 WM_CLOSE = 0x0010
 SW_RESTORE = 9
 PANEL_MUTEX_NAME = "Local\\ChinoTV_ControlPanel_SingleInstance"
@@ -225,6 +236,25 @@ def probe_http_json(url: str, timeout: float = 0.6) -> dict | None:
     return None
 
 
+STREMIO_NOTES = {
+    "fija": "Esta dirección no cambia: se instala una sola vez. Si ya tenías otro «Chino TV» en Stremio, desinstalalo.",
+    "temporal": "Ojo: esta dirección cambia cada vez que se reinicia Chino TV. Si la tele deja de encontrar el addon, volvé a instalarlo desde acá.",
+    "esta_pc": "Este enlace sirve solo para Stremio en esta PC. Para la tele, primero tocá «Activar conexión celular» y volvé a abrir esta ventana.",
+}
+
+
+def stremio_link(addon: dict | None, tunnel_url: str | None, token: str) -> tuple[str, str]:
+    """(enlace para instalar en Stremio, tipo de direccion). Si el servidor tiene una direccion fija va esa: la del
+    tunel cambia en cada arranque y la tele se quedaria sin addon."""
+    if addon and addon.get("install_url") and (addon.get("direccion") == "fija" or not tunnel_url):
+        return addon["install_url"], addon.get("direccion") or "esta_pc"
+    if tunnel_url:
+        manifest, kind = f"{tunnel_url}/t/{token}/stremio/manifest.json", "temporal"
+    else:
+        manifest, kind = f"http://127.0.0.1:{ADDON_PORT}/stremio/manifest.json", "esta_pc"
+    return "https://web.stremio.com/#/addons?addon=" + urllib.parse.quote(manifest, safe=""), kind
+
+
 def is_port_open(port: int) -> bool:
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=0.25):
@@ -260,6 +290,56 @@ def find_cloudflared() -> str | None:
     return None
 
 
+def tunnel_connected(control: str) -> bool:
+    """cloudflared cuenta en esta PC cuantas conexiones tiene: /ready contesta 503 cuando no le queda ninguna."""
+    try:
+        with urllib.request.urlopen(f"http://{control}/ready", timeout=3):
+            return True
+    except urllib.error.HTTPError as exc:
+        return exc.code != 503
+    except OSError:
+        return True  # no se pudo preguntar: no es motivo para cortarlo
+
+
+def announce_tunnel(fixed_url: str, key: str, tunnel_url: str) -> bool:
+    """Le avisa a la direccion fija (nube/worker.js) por donde se entra ahora a esta PC."""
+    req = urllib.request.Request(
+        f"{fixed_url}/aca-estoy",
+        data=json.dumps({"tunel": tunnel_url}).encode("utf-8"),
+        # Cloudflare rechaza al cliente de Python si se presenta con su nombre
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": "ChinoTV"},
+        method="PUT",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status == 200
+    except (OSError, ValueError):
+        return False
+
+
+def internet_ok() -> bool:
+    try:
+        with socket.create_connection(("1.1.1.1", 443), timeout=3):
+            return True
+    except OSError:
+        return False
+
+
+def run_server_task(name: str) -> bool:
+    """Le pide a Windows que arranque la tarea que mantiene andando el servidor. Si ya estaba corriendo, no pasa nada."""
+    try:
+        res = subprocess.run(
+            ["schtasks", "/run", "/tn", name],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            timeout=10,
+        )
+        return res.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def find_python_for_downloader() -> str:
     """Usa el venv de Chino TV si existe (trae zhconv); si no, Python del sistema."""
     venv_py = HERE / "venv" / "Scripts" / "python.exe"
@@ -282,13 +362,7 @@ def kill_proc(proc: subprocess.Popen | None) -> None:
     if not proc or proc.poll() is not None:
         return
     try:
-        subprocess.run(
-            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            timeout=5,
-        )
+        actualizador.close_tree(proc.pid)
     except Exception:
         try:
             proc.terminate()
@@ -345,11 +419,25 @@ class ChinoTVPanel:
         self.tunnel_proc: subprocess.Popen | None = None
         self.tunnel_url: str | None = None
         self.tunnel_preparing: bool = False
+        self.tunnel_wanted: bool = False  # False: sin activar, o la pausaron a mano
+        self.tunnel_control: str = ""
+        self._tunnel_failures: int = 0
+        self._tunnel_dead_checks: int = 0
         self.last_qr_url: str = ""
         self._tray_hint_shown: bool = False
         self._quitting: bool = False
 
         conf = read_config()
+        self.app_version: str = actualizador.installed_version(HERE)
+        self.update_work: Path = DATOS / "actualizacion"
+        self.update_version: str | None = None  # bajada, comprobada y lista para instalar
+        self._update_busy: bool = False
+        self._update_next: float = time.monotonic() + UPDATE_FIRST_S
+        self._start_reported: bool = False
+        self.fixed_url: str = str(conf.get("direccion_fija") or "").rstrip("/")
+        self.fixed_key: str = str(conf.get("clave_direccion_fija") or "")
+        self.fixed_target: str | None = None  # el tunel al que lleva ahora la direccion fija
+        self._fixed_failures: int = 0
         self.keep_awake = tray_helper.KeepAwakeController()
         self.keep_awake.set_enabled(bool(conf.get("mantener_despierta", False)))
 
@@ -386,6 +474,9 @@ class ChinoTVPanel:
         if auto_open_browser and not start_minimized:
             threading.Thread(target=self._wait_and_open_browser, daemon=True).start()
         self._poll_status()
+        self._check_tunnel()
+        if auto_start_services and actualizador.enabled(HERE, conf):
+            self._check_updates()
         self.root.protocol("WM_DELETE_WINDOW", self._on_window_close)
 
     def _find_icon_path(self) -> Path | None:
@@ -398,7 +489,7 @@ class ChinoTVPanel:
         """Arranca Chino TV y el descargador HD automáticamente si todavía no están andando."""
         if not is_port_open(ADDON_PORT):
             self._start_addon_if_needed(silent=True)
-        if not is_port_open(DL_PORT) and not is_port_open(8765):
+        if not is_port_open(DL_PORT):
             self._start_downloader_silent()
 
     def _start_downloader_silent(self) -> None:
@@ -503,6 +594,14 @@ class ChinoTVPanel:
         self.pill_dl = self._make_pill(pills, "● Descargador HD: revisando...")
         self.pill_tunnel = self._make_pill(pills, "● Celular: preparando...")
         self.pill_awake = self._make_pill(pills, "🌙 Suspensión normal")
+
+        # Pie: va antes que las columnas para que no quede afuera en pantallas chicas
+        foot = tk.Frame(wrap, bg=BG)
+        foot.pack(side=tk.BOTTOM, fill=tk.X, pady=(self._s(10), 0))
+        self.version_lbl = tk.Label(foot, text=f"Versión {self.app_version}", bg=BG, fg=MUTED, font=("Segoe UI", 9))
+        self.version_lbl.pack(side=tk.LEFT)
+        self.update_btn = self._link(foot, "Actualizar ahora", self._install_update)
+        self._link(foot, "Página de descarga (PC y Android)", lambda: webbrowser.open(actualizador.SITE_URL)).pack(side=tk.RIGHT)
 
         # Two-column body
         body = tk.Frame(wrap, bg=BG)
@@ -618,6 +717,9 @@ class ChinoTVPanel:
         self.tunnel_btn.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, self._s(6)))
         self.copy_btn = self._btn(action_row, "Copiar enlace", self._copy_url, bg=CARD_2, pady=6)
         self.copy_btn.pack(side=tk.RIGHT)
+        self._btn(right, "Cambiar código QR (desconecta los celulares)", self._change_access_code, bg=CARD_2).pack(
+            fill=tk.X, pady=(0, self._s(8))
+        )
 
         tk.Label(
             right,
@@ -632,6 +734,12 @@ class ChinoTVPanel:
         )
         lbl.pack(side=tk.LEFT, padx=(0, self._s(8)))
         return lbl
+
+    def _link(self, parent: tk.Widget, text: str, cmd) -> tk.Button:
+        return tk.Button(
+            parent, text=text, command=cmd, bg=BG, fg=BLUE, activebackground=BG, activeforeground=TEXT, disabledforeground=MUTED,
+            relief=tk.FLAT, bd=0, highlightthickness=0, cursor="hand2", font=("Segoe UI", 9, "underline"), padx=0, pady=0,
+        )
 
     def _btn(self, parent: tk.Widget, text: str, cmd, bg=CARD_2, fg=TEXT, bold=False, pady=4) -> tk.Button:
         return tk.Button(
@@ -755,6 +863,11 @@ class ChinoTVPanel:
             if not silent:
                 messagebox.showinfo("Chino TV", "Chino TV ya está andando.")
             return
+        # Si a Chino TV lo mantiene andando una tarea de Windows, se le pide a ella. Abrir otra copia desde aca al prender
+        # la PC, antes que la tarea, dejaba atendiendo a un servidor con otra clave y sin los videos.
+        task = str(read_config().get("tarea_servidor") or "").strip()
+        if task and run_server_task(task):
+            return
         py = find_python_for_addon()
         server_py = HERE / "server.py"
         if not server_py.is_file():
@@ -772,7 +885,7 @@ class ChinoTVPanel:
             kill_proc(self.dl_proc)
             self.dl_proc = None
             return
-        if is_port_open(DL_PORT) or is_port_open(8765):
+        if is_port_open(DL_PORT):
             messagebox.showinfo("Descargador", "Ya hay un descargador HD corriendo en esta PC.")
             return
         py = find_python_for_downloader()
@@ -796,8 +909,38 @@ class ChinoTVPanel:
         data = probe_http_json(f"http://127.0.0.1:{ADDON_PORT}/api/web/local/pairing-token", timeout=1.2)
         if data and data.get("ok") and data.get("token"):
             return str(data["token"]).strip()
-        web_app.ensure_auto_pairing_security(str(DATOS), active=True)
-        return web_app.ensure_stremio_token(str(DATOS))
+        try:
+            web_app.ensure_auto_pairing_security(str(DATOS), active=True)
+            return web_app.ensure_stremio_token(str(DATOS))
+        except (OSError, ValueError):  # config.json ilegible: no pisarla ni frenar el panel
+            return ""
+
+    def _change_access_code(self) -> None:
+        """Genera otro codigo QR: con el anterior ya no se puede entrar desde afuera."""
+        if not messagebox.askyesno(
+            "Cambiar código QR",
+            "Se genera un código nuevo y el anterior deja de servir.\n\n"
+            "Los celulares vinculados quedan desconectados hasta que escaneen el QR nuevo. Si alguna vez pusiste una clave escrita, "
+            "también se anula. Tus videos no se tocan, y la tele sigue igual si usa Tailscale.\n\n"
+            "¿Cambiarlo ahora?",
+            parent=self.root,
+        ):
+            return
+        try:
+            if is_port_open(ADDON_PORT):
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{ADDON_PORT}/api/web/local/renew-key",
+                    data=b"{}", headers={"Content-Type": "application/json"}, method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    r.read()
+            else:  # Chino TV apagado: se cambia directo en su configuracion
+                web_app.renew_access_keys(str(DATOS))
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Cambiar código QR", f"No pude cambiar el código. Sigue sirviendo el anterior.\n\n{exc}", parent=self.root)
+            return
+        self._update_qr_and_url()
+        messagebox.showinfo("Cambiar código QR", "Listo. Escaneá el código QR nuevo desde tu celular.", parent=self.root)
 
     def _start_tunnel(self, silent: bool = False) -> None:
         if self.tunnel_proc and self.tunnel_proc.poll() is None:
@@ -818,8 +961,11 @@ class ChinoTVPanel:
         # Activar proteccion automatica por token QR en el servidor vivo (o local si aun arranca)
         self._get_live_pairing_token()
 
+        self.tunnel_wanted = True
         self.tunnel_preparing = True
         self.tunnel_url = None
+        self.tunnel_control = ""
+        self._tunnel_dead_checks = 0
         self._update_qr_and_url()
         cmd = [cf, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{ADDON_PORT}"]
         self.tunnel_proc = subprocess.Popen(
@@ -835,6 +981,7 @@ class ChinoTVPanel:
 
     def _toggle_tunnel(self) -> None:
         if self.tunnel_proc and self.tunnel_proc.poll() is None:
+            self.tunnel_wanted = False
             kill_proc(self.tunnel_proc)
             self.tunnel_proc = None
             self.tunnel_url = None
@@ -868,6 +1015,9 @@ class ChinoTVPanel:
         assert proc.stdout is not None
         found_url = None
         for line in proc.stdout:
+            control = TUNNEL_CONTROL_RE.search(line)
+            if control and self.tunnel_proc is proc:
+                self.tunnel_control = control.group(1)
             m = TRYCF_RE.search(line)
             if m and not found_url:
                 found_url = m.group(0).rstrip("/")
@@ -876,6 +1026,7 @@ class ChinoTVPanel:
                     args=(found_url, proc),
                     daemon=True,
                 ).start()
+        proc.wait()  # la salida se cierra un instante antes que el programa
         self.root.after(0, self._on_tunnel_exit)
 
     def _publish_tunnel_when_ready(self, url: str, proc: subprocess.Popen) -> None:
@@ -883,20 +1034,73 @@ class ChinoTVPanel:
         if proc.poll() is None and self.tunnel_proc is proc:
             self.tunnel_url = url
             self.tunnel_preparing = False
+            self._tunnel_failures = 0
+            self._announce_fixed(url)
             self.root.after(0, self._update_qr_and_url)
+
+    def _announce_fixed(self, url: str) -> None:
+        """Hace que la direccion fija lleve a este tunel. Si el aviso no llega, _check_tunnel lo repite."""
+        if not (self.fixed_url and self.fixed_key) or self.fixed_target == url:
+            return
+        if announce_tunnel(self.fixed_url, self.fixed_key, url):
+            self.fixed_target, self._fixed_failures = url, 0
+        else:
+            self._fixed_failures += 1
 
     def _on_tunnel_exit(self) -> None:
         if self.tunnel_proc and self.tunnel_proc.poll() is not None:
             self.tunnel_proc = None
             self.tunnel_url = None
             self.tunnel_preparing = False
+            if self.tunnel_wanted and not self._quitting:  # al prender la PC puede no haber internet todavia
+                wait_s = TUNNEL_RETRY_S[min(self._tunnel_failures, len(TUNNEL_RETRY_S) - 1)]
+                self._tunnel_failures += 1
+                self.root.after(wait_s * 1000, self._retry_tunnel)
             self._update_qr_and_url()
+
+    def _retry_tunnel(self) -> None:
+        if self.tunnel_wanted and not self._quitting and self.tunnel_proc is None:
+            self._start_tunnel(silent=True)
+
+    def _check_tunnel(self) -> None:
+        """Si la PC duerme varias horas, cloudflared queda abierto pero esa direccion ya no existe: hay que abrir otra."""
+        if self._quitting:
+            return
+        proc = self.tunnel_proc
+        if proc and proc.poll() is not None:
+            self._on_tunnel_exit()
+        elif proc and self.tunnel_url and self.tunnel_control:
+            threading.Thread(target=self._check_tunnel_alive, args=(proc, self.tunnel_control), daemon=True).start()
+        self.root.after(TUNNEL_CHECK_S * 1000, self._check_tunnel)
+
+    def _check_tunnel_alive(self, proc: subprocess.Popen, control: str) -> None:
+        if tunnel_connected(control) or not internet_ok():  # sin internet se espera: al volver puede seguir la misma direccion
+            self._tunnel_dead_checks = 0
+            if self.tunnel_url and self.tunnel_proc is proc:
+                self._announce_fixed(self.tunnel_url)
+            return
+        self._tunnel_dead_checks += 1
+        if self._tunnel_dead_checks >= TUNNEL_DEAD_CHECKS:
+            self.root.after(0, self._reopen_tunnel, proc)
+
+    def _reopen_tunnel(self, proc: subprocess.Popen) -> None:
+        if self._quitting or not self.tunnel_wanted or self.tunnel_proc is not proc:
+            return
+        kill_proc(proc)
+        self.tunnel_proc = None
+        self._start_tunnel(silent=True)
 
     def _active_base_url(self) -> tuple[str, str]:
         if self.tunnel_url:
-            return self.tunnel_url, "Listo · escaneá el QR desde Chino TV en tu celular"
+            if not self.fixed_url or self.fixed_target == self.tunnel_url:
+                return self.fixed_url or self.tunnel_url, "Listo · escaneá el QR desde Chino TV en tu celular"
+            if self._fixed_failures >= FIXED_MAX_FAILURES:
+                return self.tunnel_url, "Listo · por ahora este código sirve hasta que se reinicie la PC"
+            return "", "Preparando código QR..."
         if self.tunnel_preparing:
             return "", "Preparando código QR..."
+        if self.tunnel_wanted:
+            return "", "Todavía no pude preparar el código QR · vuelvo a probar solo"
         return f"http://127.0.0.1:{ADDON_PORT}", "Conexión pausada · tocá el botón de abajo para mostrar el QR"
 
     def _pairing_qr_url(self) -> tuple[str, str]:
@@ -917,7 +1121,7 @@ class ChinoTVPanel:
             draw_qr_on_canvas(self.qr_canvas, qr_url)
 
         tunnel_running = bool(self.tunnel_proc and self.tunnel_proc.poll() is None)
-        if tunnel_running and self.tunnel_url:
+        if tunnel_running and self.tunnel_url and qr_url:
             self.tunnel_btn.configure(text="Pausar conexión celular", state=tk.NORMAL, bg="#263248")
             self.copy_btn.configure(state=tk.NORMAL)
         elif tunnel_running or self.tunnel_preparing:
@@ -927,8 +1131,76 @@ class ChinoTVPanel:
             self.tunnel_btn.configure(text="📱 Activar conexión celular", state=tk.NORMAL, bg="#1f3b5c")
             self.copy_btn.configure(state=tk.DISABLED)
 
+    def _check_updates(self) -> None:
+        """Cada medio minuto: busca una version nueva si ya toca y, si hay una lista, la instala cuando nadie lo esta usando."""
+        if self._quitting:
+            return
+        if not self._update_busy:
+            if self.update_version and self._is_quiet():
+                self._install_update()
+            elif time.monotonic() >= self._update_next:
+                self._update_busy = True
+                threading.Thread(target=self._look_for_update, daemon=True).start()
+        self.root.after(30_000, self._check_updates)
+
+    def _look_for_update(self) -> None:
+        version, wait = self.update_version, UPDATE_EVERY_S
+        try:
+            version = actualizador.prepare_update(HERE, self.update_work)
+        except Exception as exc:  # noqa: BLE001  (sin internet o con GitHub caido se prueba mas tarde)
+            wait = UPDATE_RETRY_S
+            if isinstance(exc, (ValueError, KeyError)):  # esto no es la conexion: lo publicado esta mal
+                actualizador.note(self.update_work, f"no la instalo: {exc}")
+        self.root.after(0, self._update_checked, version, wait)
+
+    def _update_checked(self, version: str | None, wait: float) -> None:
+        self._update_busy = False
+        self._update_next = time.monotonic() + wait
+        self.update_version = version
+        if version:
+            self.version_lbl.configure(text=f"Versión {self.app_version} · la {version} se instala sola cuando no estés usando Chino TV")
+            self.update_btn.configure(text="Actualizar ahora", state=tk.NORMAL)
+            self.update_btn.pack(side=tk.LEFT, padx=(self._s(10), 0))
+        else:
+            self.version_lbl.configure(text=f"Versión {self.app_version}")
+            self.update_btn.pack_forget()
+
+    def _is_quiet(self) -> bool:
+        """Nadie lo esta usando: ningun video abierto ni en camino, y la ventana escondida o la PC sin tocar hace un rato."""
+        server = probe_http_json(f"http://127.0.0.1:{ADDON_PORT}/estado") or {}
+        downloads = probe_http_json(f"http://127.0.0.1:{DL_PORT}/api/status") or {}
+        if any(server.get(k) for k in ("viendo", "procesando", "en_cola")) or downloads.get("current") or downloads.get("queue"):
+            return False
+        windows = [self.root, *(w for w in self.root.winfo_children() if isinstance(w, tk.Toplevel))]
+        return not any(w.winfo_viewable() for w in windows) or tray_helper.idle_seconds() >= UPDATE_IDLE_S
+
+    def _install_update(self) -> None:
+        """Deja trabajando al que cambia los programas y se cierra: el vuelve a abrir Chino TV en unos segundos."""
+        if self._update_busy or self._quitting or not self.update_version:
+            return
+        self._update_busy = True
+        self.version_lbl.configure(text=f"Actualizando a la {self.update_version}: Chino TV se cierra y vuelve solo...")
+        self.update_btn.configure(state=tk.DISABLED)
+        hidden = not self.root.winfo_viewable()
+
+        def start() -> None:
+            if actualizador.launch(HERE, self.update_work, hidden):
+                self.root.after(0, self._quit_app)
+            else:
+                self.root.after(0, self._update_checked, None, UPDATE_EVERY_S)
+
+        threading.Thread(target=start, daemon=True).start()
+
+    def _report_started(self) -> None:
+        """Si se acaba de actualizar, avisa que esta version anda: sin ese aviso se vuelve a la anterior."""
+        self._start_reported = True
+        if actualizador.report_started(self.update_work, self.app_version) and self.tray_ready:
+            self.tray.show_balloon("Chino TV se actualizó", f"Ya tenés la versión {self.app_version}.")
+
     def _poll_status(self) -> None:
         addon_info = probe_http_json(f"http://127.0.0.1:{ADDON_PORT}/estado")
+        if addon_info and not self._start_reported:
+            self._report_started()
         if addon_info:
             self.pill_web.configure(text="● Chino TV activo", fg="#7ee787")
             self.web_btn.configure(text="Chino TV activo", state=tk.DISABLED)
@@ -936,7 +1208,7 @@ class ChinoTVPanel:
             self.pill_web.configure(text="● Chino TV: apagado", fg=AMBER)
             self.web_btn.configure(text="Iniciar Chino TV", state=tk.NORMAL)
 
-        dl_up = is_port_open(DL_PORT) or is_port_open(8765)
+        dl_up = is_port_open(DL_PORT)
         if dl_up:
             self.pill_dl.configure(text="● Descargador HD activo", fg="#7ee787")
             if self.dl_proc and self.dl_proc.poll() is None:
@@ -947,9 +1219,9 @@ class ChinoTVPanel:
             self.pill_dl.configure(text="● Descargador HD: apagado", fg=AMBER)
             self.dl_btn.configure(text="Prender descargador HD", state=tk.NORMAL)
 
-        if self.tunnel_url and self.tunnel_proc and self.tunnel_proc.poll() is None:
+        if self.tunnel_url and self.tunnel_proc and self.tunnel_proc.poll() is None and self._active_base_url()[0]:
             self.pill_tunnel.configure(text="● Celular: listo", fg="#7ee787")
-        elif self.tunnel_preparing:
+        elif self.tunnel_preparing or self.tunnel_wanted:
             self.pill_tunnel.configure(text="● Celular: preparando...", fg=BLUE)
         else:
             self.pill_tunnel.configure(text="● Celular: pausado", fg=MUTED)
@@ -972,15 +1244,10 @@ class ChinoTVPanel:
         webbrowser.open(f"http://127.0.0.1:{ADDON_PORT}/app/")
 
     def _open_stremio_dialog(self) -> None:
-        base, _ = self._active_base_url()
-        if not base:
-            base = f"http://127.0.0.1:{ADDON_PORT}"
-        stremio_base = base
-        if self.tunnel_url:
-            tok = self._get_live_pairing_token()
-            stremio_base = f"{base}/t/{tok}"
-        manifest_url = f"{stremio_base}/stremio/manifest.json"
-        install_url = "https://web.stremio.com/#/addons?addon=" + urllib.parse.quote(manifest_url, safe="")
+        info = probe_http_json(f"http://127.0.0.1:{ADDON_PORT}/api/web/overview", timeout=4) or {}
+        addon = next(iter(info.get("stremio_addons") or []), None)
+        claves = probe_http_json(f"http://127.0.0.1:{ADDON_PORT}/api/web/local/pairing-token") if self.tunnel_url else None
+        install_url, kind = stremio_link(addon, self.tunnel_url, (claves or {}).get("tele") or "")
 
         win = tk.Toplevel(self.root)
         win.title("Conectar Stremio en la TV")
@@ -993,7 +1260,7 @@ class ChinoTVPanel:
         tk.Label(box, text="📺 Conectar Chino TV con Stremio", bg=BG, fg=TEXT, font=("Segoe UI", 12, "bold")).pack(pady=(0, self._s(6)))
         tk.Label(
             box,
-            text="Asegurate de tener tu sesión de Stremio iniciada y tocá «Instalar en Stremio» (o escaneá el QR). Instala los 4 modos de subtítulos y tu fila de videos todo junto de una sola vez.",
+            text="Asegurate de tener tu sesión de Stremio iniciada y tocá «Instalar en Stremio» (o escaneá el QR). Instala los 4 modos de subtítulos y tu fila de videos de una sola vez.",
             bg=BG, fg=MUTED, font=("Segoe UI", 9), wraplength=self._s(380), justify="center",
         ).pack(pady=(0, self._s(10)))
         qrf = tk.Frame(box, bg="#ffffff", padx=4, pady=4)
@@ -1016,8 +1283,8 @@ class ChinoTVPanel:
 
         tk.Label(
             box,
-            text="Si ya instalaste los subtítulos de Chino TV antes, no hace falta volver a instalarlos.",
-            bg=BG, fg=MUTED, font=("Segoe UI", 8), wraplength=self._s(380), justify="center",
+            text=STREMIO_NOTES[kind],
+            bg=BG, fg=MUTED if kind == "fija" else AMBER, font=("Segoe UI", 8), wraplength=self._s(380), justify="center",
         ).pack(pady=(self._s(4), 0))
 
         win.update_idletasks()

@@ -24,6 +24,12 @@
   gap: 8px;
 }
 
+.update-banner {
+  margin: 0 0 12px;
+  background: rgba(88, 166, 255, 0.12);
+  border-color: rgba(88, 166, 255, 0.35);
+}
+
 .login-prompt-box p {
   margin: 0;
   color: #f3f6fc;

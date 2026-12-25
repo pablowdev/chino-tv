@@ -20,8 +20,9 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Chino TV Installer")]
 [assembly: AssemblyProduct("Chino TV")]
 [assembly: AssemblyDescription("Instalador oficial de Chino TV para Windows")]
-[assembly: AssemblyVersion("2.8.2.0")]
-[assembly: AssemblyFileVersion("2.8.2.0")]
+// La version la pone armar_paquete.py al compilar: sale de server.py
+[assembly: AssemblyVersion("0.0.0.0")]
+[assembly: AssemblyFileVersion("0.0.0.0")]
 
 namespace ChinoTVSetup
 {
@@ -336,7 +337,7 @@ namespace ChinoTVSetup
     internal static class PayloadExtractor
     {
         public const string ResourceName = "ChinoTV.payload.zip";
-        public const string AppVersion = "2.8.2";
+        public const string AppVersion = "0.0.0";
 
         public static string DefaultInstallDir
         {

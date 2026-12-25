@@ -136,6 +136,8 @@ class MainActivity : AppCompatActivity() {
             translator = translator
         )
         webView.addJavascriptInterface(bridge, "ChinoAndroid")
+        AppUpdater.attach(application)
+        AppUpdater.onChange = { bridge.sendEvent("update_state", AppUpdater.stateJson(this)) }
 
         // Dominio HTTPS publico valido para evitar YouTube Error 153 en reproductor embebido
         val assetLoader = WebViewAssetLoader.Builder()
@@ -286,7 +288,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        AppUpdater.onOpen(this)
+    }
+
+    override fun onStop() {
+        AppUpdater.onLeave(this)
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        AppUpdater.onChange = null
         scope.cancel()
         mediaServer.stop()
         ytExtractor.destroy()

@@ -69,6 +69,20 @@ CMD_QUIT_APP = 1004
 
 
 # -------------------------------------------------------------------- inicio con Windows
+def idle_seconds() -> float:
+    """Cuanto hace que nadie toca el mouse ni el teclado de esta PC."""
+    if not IS_WINDOWS:
+        return 0.0
+
+    class LastInput(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+
+    info = LastInput(ctypes.sizeof(LastInput), 0)
+    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+        return 0.0
+    return ((ctypes.windll.kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000
+
+
 def build_autostart_command(panel_script: Path, python_exe: str | None = None) -> str:
     """Arma el comando con pythonw.exe (sin consola negra) para iniciar minimizado al tray."""
     py = Path(python_exe or sys.executable)
