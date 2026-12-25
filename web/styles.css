@@ -509,6 +509,8 @@ input:focus, select:focus { border-color: var(--blue); }
 }
 .video-card-meta { font-size: 0.8rem; color: var(--muted); }
 .video-card-err { font-size: 0.78rem; color: #ff8a8e; background: rgba(229, 72, 77, 0.12); padding: 6px 8px; border-radius: 8px; }
+.video-card-low { display: flex; align-items: center; gap: 8px; }
+.history-help { flex-basis: 100%; font-size: 0.83rem; color: #f2cc60; background: rgba(227, 179, 65, 0.1); padding: 8px 10px; border-radius: 8px; }
 .video-card-actions {
   margin-top: auto;
   padding-top: 6px;

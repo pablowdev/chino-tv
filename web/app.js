@@ -135,7 +135,7 @@
       tvSimpleSteps: "Abrí Stremio con tu cuenta iniciada (la misma de tu tele) y tocá el botón de abajo. Instala los 4 modos de subtítulos y tu fila «Chino TV» de una sola vez:",
       tvPillRow: "🎬 Tu fila «Chino TV»",
       tvPrimaryBtn: "📺 Instalar Chino TV en Stremio",
-      tvOrderNote: "En la tele, en Subtítulos, son cuatro renglones seguidos: «Chinotri» (los 3 juntos), «Chinopin» (chino y pinyin), «Chinoesp» (chino y español) y «Chino» (solo chino).",
+      tvOrderNote: "En la tele, en Subtítulos, son cuatro renglones seguidos: «Chinotri» (los 3 juntos), «Chinopin» (chino y pinyin), «Chinoesp» (chino y español) y «Chino» (solo chino). En tus videos, Chinotri se pone solo: es el renglón «English».",
       tvAddrTemp: "Ojo: esta dirección cambia cada vez que se reinicia Chino TV en tu PC. Si la tele deja de encontrar el addon, volvé a instalarlo desde acá.",
       tvAddrLocal: "Este enlace sirve solo para Stremio en esta PC. Para la tele, usá «Conectar Stremio en la TV» en la ventana de Chino TV.",
       tvLibSettings: "Ajustes de tu biblioteca (carpeta y playlist automática)",
@@ -151,6 +151,10 @@
       pasteManualToast: "Mantené presionado y tocá Pegar",
       pasteFirstToast: "Pegá un enlace de YouTube primero",
       dlStartedToast: "¡Descarga iniciada en tu PC!",
+      improveBtn: "⬆ Bajar en HD",
+      improveTip: "Este video está en {q}p y se ve borroso. Lo baja de nuevo en hasta 1080p y conserva los subtítulos.",
+      dlRobot: "YouTube pide confirmar que no sos un robot",
+      dlRobotHelp: "YouTube no dejó bajar el video. Bajalo en 1080p con el programa que uses y guardalo en la carpeta Videos\\Chino TV de tu PC: reemplaza solo al que tenías y conserva los subtítulos.",
       queuedToast: "Video agregado a la cola",
       cancellingToast: "Cancelando descarga...",
       playToInspectToast: "Reproducí el video hasta una línea con subtítulos",
@@ -296,7 +300,7 @@
       tvSimpleSteps: "Open Stremio signed into your account (same one as your TV) and click below. It installs all 4 subtitle modes and your “Chino TV” video row all at once:",
       tvPillRow: "🎬 Your “Chino TV” row",
       tvPrimaryBtn: "📺 Install Chino TV in Stremio",
-      tvOrderNote: "On your TV, under Subtitles, they are four entries in a row: “Chinotri” (all three lines), “Chinopin” (Chinese and pinyin), “Chinoesp” (Chinese and Spanish) and “Chino” (Chinese only).",
+      tvOrderNote: "On your TV, under Subtitles, they are four entries in a row: “Chinotri” (all three lines), “Chinopin” (Chinese and pinyin), “Chinoesp” (Chinese and Spanish) and “Chino” (Chinese only). In your own videos, Chinotri turns on by itself: it is the “English” entry.",
       tvAddrTemp: "Heads up: this address changes every time Chino TV restarts on your PC. If your TV stops finding the addon, install it again from here.",
       tvAddrLocal: "This link only works for Stremio on this PC. For your TV, use “Conectar Stremio en la TV” in the Chino TV window.",
       tvLibSettings: "Library settings (folder & auto playlist)",
@@ -312,6 +316,10 @@
       pasteManualToast: "Long-press the box and tap Paste",
       pasteFirstToast: "Paste a YouTube link first",
       dlStartedToast: "Download started on your PC!",
+      improveBtn: "⬆ Get it in HD",
+      improveTip: "This video is {q}p and looks blurry. Downloads it again in up to 1080p and keeps the subtitles.",
+      dlRobot: "YouTube asks to confirm you're not a robot",
+      dlRobotHelp: "YouTube didn't allow the download. Get the video in 1080p with the program you use and save it in the Videos\\Chino TV folder on your PC: it replaces the old one by itself and keeps the subtitles.",
       queuedToast: "Video added to queue",
       cancellingToast: "Cancelling download...",
       playToInspectToast: "Play the video to a line with subtitles",
@@ -679,13 +687,14 @@
     const recent = (dl.history || []).slice(0, 3);
     if (recent.length > 0) {
       historyStrip.style.display = "flex";
+      const robot = (h) => h.status === "error" && /not a bot/i.test(h.error || "");
       historyStrip.innerHTML = recent.map((h) => {
         const cls = h.status === "done"
           ? (h.video_quality && h.video_quality.low_res ? "pill-amber" : "pill-green")
           : (h.status === "error" ? "pill-red" : "pill-muted");
-        const label = h.status_text || h.status;
+        const label = robot(h) ? t("dlRobot") : (h.status_text || h.status);
         return `<div class="history-pill"><strong class="pill ${cls}">${escapeHtml(label)}</strong><span title="${escapeHtml(h.title || h.url)}">${escapeHtml(h.title || h.url)}</span></div>`;
-      }).join("");
+      }).join("") + (robot(recent[0]) ? `<div class="history-help">${escapeHtml(t("dlRobotHelp"))}</div>` : "");
     } else {
       historyStrip.style.display = "none";
     }
@@ -751,6 +760,7 @@
             <div class="video-card-title" data-open-video="${escapeHtml(v.id)}">${escapeHtml(v.titulo)}</div>
             <div class="video-card-meta">${escapeHtml(metaParts.join(" · ") || t("preparing"))}</div>
             ${v.error ? `<div class="video-card-err">${escapeHtml(v.error)}</div>` : ""}
+            ${v.mejorable && state.serverOnline ? `<div class="video-card-low"><span class="pill pill-amber">${v.calidad}p</span><button type="button" class="btn btn-subtle btn-sm" data-improve="${escapeHtml(v.id)}" title="${escapeHtml(t("improveTip").replace("{q}", v.calidad))}">${escapeHtml(t("improveBtn"))}</button></div>` : ""}
             <div class="video-card-actions">
               <button type="button" class="btn btn-primary btn-sm" data-open-video="${escapeHtml(v.id)}" ${canWatch ? "" : "disabled"}>${escapeHtml(t("watchBtn"))}</button>
               <button type="button" class="btn btn-subtle btn-sm" data-open-vocab="${escapeHtml(v.id)}" ${v.has_subs ? "" : "disabled"}>${escapeHtml(t("cardsBtn"))}</button>
@@ -1664,6 +1674,19 @@
       const dlBtn = e.target.closest("[data-dl-video]");
       if (dlBtn) {
         openDownloadModal(dlBtn.dataset.dlVideo);
+        return;
+      }
+      const hdBtn = e.target.closest("[data-improve]");
+      if (hdBtn) {
+        hdBtn.disabled = true;
+        try {
+          await apiPost("/api/web/improve", { id: hdBtn.dataset.improve });
+          showToast(t("dlStartedToast"));
+          loadOverview();
+        } catch (err) {
+          showToast(err.message);
+          hdBtn.disabled = false;
+        }
         return;
       }
       const delBtn = e.target.closest("[data-delete-video]");

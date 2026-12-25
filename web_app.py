@@ -187,7 +187,7 @@ def english_cues_for_video(srv, vid, d, compute=True):
         if vp and not all(en[i] for i in range(n) if cues[i].get("py")):
             side_en = [
                 (f"archivo .{tag}.srt", lambda p=p: srv.read_srt_file(p))
-                for tag, p in (srv.sidecar_subs(vp).get("en") or [])
+                for tag, p in (srv.entry_subs(srv.yt_db().get(vid) or {"archivo": vp}).get("en") or [])
             ]
             if side_en:
                 texts, _inf = srv._first_aligned(cues, side_en, "inglés")
@@ -673,6 +673,10 @@ def _anki_done_ids(srv):
 # Cada uno tiene que ser una sola palabra de 5 a 8 letras, sin tilde, ñ ni números: con espacios o guiones se vería mejor, pero
 # Stremio toma a todos esos códigos por el mismo idioma y deja uno solo.
 STREMIO_ANDROID_LANGS = {"completo": "chinotri", "pinyin": "chinopin", "espanol": "chinoesp", "hanzi": "chino"}
+# Stremio para Android arranca con los subtítulos apagados y prende uno solo: el que recuerda de ese video o el primero que
+# coincida con el idioma de sus ajustes (de fábrica, inglés). Un addon no puede pedir que se prenda el suyo, así que en los
+# videos propios «Chinotri» va también con ese idioma. En películas y series no: ahí hay subtítulos en inglés de verdad.
+STREMIO_START_LANG = "eng"  # se cambia (o se saca, con "") en config.json -> "idioma_tele"
 STREMIO_ANDROID_HELP = "«Chinotri» (los 3 juntos), «Chinopin» (chino y pinyin), «Chinoesp» (chino y español) y «Chino» (solo chino)"
 
 
@@ -740,7 +744,7 @@ p{{color:#93a1b8;line-height:1.5;font-size:.94rem;margin:8px 0 14px}}
   <span class="tag">🎬 Tu fila «Chino TV»</span>
 </div>
 <a class="btn" href="{html.escape(primary["install_url"])}">📺 Instalar Chino TV en Stremio</a>
-<p class="note">En la tele, en Subtítulos, son cuatro renglones seguidos: {STREMIO_ANDROID_HELP}.</p>
+<p class="note">En la tele, en Subtítulos, son cuatro renglones seguidos: {STREMIO_ANDROID_HELP}. En tus videos, Chinotri se pone solo: es el renglón «English».</p>
 {aviso}
 </div></body></html>"""
 
@@ -791,9 +795,17 @@ def _handle_stremio_allinone(handler, srv, path):
                     "lang": STREMIO_ANDROID_LANGS[key] if android else srv.LANG,
                     "label": mode["name"],
                 })
+            start = srv.cfg().get("idioma_tele", STREMIO_START_LANG)
+            if android and start and vid.startswith(srv.YT_PREFIX):  # en los videos propios, Chinotri se pone solo
+                first = subs[0]
+                subs.append({**first, "id": first["id"] + " (arranca solo)", "url": first["url"] + "&solo=1", "lang": start})
         handler.send_json({"subtitles": subs, "cacheMaxAge": 600})
         return True
     return False
+
+
+def from_youtube(e):
+    return not (e.get("local") and e.get("origen") == "carpeta")
 
 
 def _serialize_video(srv, e, anki_done, anki_pend):
@@ -823,6 +835,8 @@ def _serialize_video(srv, e, anki_done, anki_pend):
         "thumb_url": srv.yt_thumb(e),
         "video_url": f"/youtube/video/{vid}{ext}" if vp else "",
         "tamano": int(e.get("tamano") or (os.path.getsize(vp) if vp and os.path.exists(vp) else 0)),
+        "calidad": int(e.get("calidad") or 0),
+        "mejorable": bool(vp and estado == "listo" and 0 < int(e.get("calidad") or 0) < 720 and from_youtube(e)),
         "lineas_es": e.get("lineas_es") or {},
         "anki_estado": "hecho" if full_id in anki_done else ("pendiente" if full_id in anki_pend else ""),
     }
@@ -1639,6 +1653,24 @@ def handle_post(handler, srv, path):
             "total_ids": len(ids),
             "tip": "El descargador local no está abierto; lo agregué por el addon. Si YouTube pide verificación, abrí descargador\\Iniciar-Servidor-Movil.bat en tu PC.",
         })
+        return True
+
+    if path == "/api/web/improve":  # bajar de nuevo, en 1080p, un video que quedo en baja calidad
+        e = srv.yt_db().get(str(body.get("id") or "")) or {}
+        if not e or e.get("borrado") or not from_youtube(e):
+            handler.send(404, '{"error":"Ese video no está en YouTube."}')
+            return True
+        # sin subtitulos: quedan los que ya tiene. El video nuevo reemplaza al anterior recien cuando termino de bajar
+        res = downloader_post("/api/download", {
+            "url": f"https://www.youtube.com/watch?v={e['id']}", "output_dir": srv.local_folder(), "no_playlist": True,
+            "quality": "Full HD 1080p (MP4 - Recomendado)", "sub_es": False, "sub_en": False, "sub_zh": False, "sub_auto": False,
+        })
+        if res is None:
+            handler.send(409, '{"error":"El descargador HD está apagado. Prendelo desde Chino TV en tu PC."}')
+        elif 200 <= res[0] < 300:
+            handler.send_json({"ok": True, "job": res[1].get("job")})
+        else:
+            handler.send(res[0], json.dumps({"error": res[1].get("error") or "Error en el descargador"}, ensure_ascii=False))
         return True
 
     if path == "/api/web/sync":

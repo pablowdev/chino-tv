@@ -19,6 +19,7 @@ Addon de Stremio para aprender mandarin: subtitulos 中文 / pinyin / espanol.
 Uso:  venv\\Scripts\\python.exe server.py [--public URL] [--sin-tareas]     (escucha en 127.0.0.1:7010)
 Pagina con los enlaces de instalacion:  <URL>/instalar
 """
+import functools
 import gc
 import hashlib
 import html
@@ -53,7 +54,7 @@ PORT = int(os.environ.get("PORT", "7010"))
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")
 OS_ADDON = "https://opensubtitles-v3.strem.io"
 CINEMETA = "https://v3-cinemeta.strem.io"
-VERSION = "2.11.2"
+VERSION = "2.11.3"
 DATA_VERSION = 3  # cambiarlo invalida la cache de subtitulos procesados
 LANG = "zho"  # codigo ISO real: la tele lo muestra dentro del grupo "Chino / 中文"
 
@@ -210,6 +211,13 @@ class Model:
             res = [r.hypotheses[0] for r in self.tr.translate_batch(toks, beam_size=2, max_batch_size=32, replace_unknowns=True)]
         return [self.sp.decode(r).strip() for r in res]
 
+    def score(self, pairs):
+        """Que tan creible es cada traduccion: [(texto, traduccion)] -> logaritmo de la probabilidad (0 es lo mas creible)."""
+        if not pairs:
+            return []
+        src, dst = ([self.sp.encode(p[k], out_type=str) for p in pairs] for k in (0, 1))
+        return [sum(r.log_probs) for r in self.tr.score_batch(src, dst, max_batch_size=32)]
+
 
 GPU_MIN_LINES = 150  # con menos, el procesador termina antes
 _gpu = {"no_hasta": 0.0}
@@ -364,9 +372,11 @@ def mt_lines(lines, src):
             if p and p.strip():
                 pieces.append(p.strip())
                 owner.append(i)
+    signs = [p.isupper() and len(p) > 3 for p in pieces]  # "GIRLS' DORMITORY": el modelo no entiende todo en mayusculas
+    pieces = [p.capitalize() if s else p for p, s in zip(pieces, signs)]
     try:
         en = t["zh_en"].translate(pieces) if src == "zh" else pieces
-        es = t["en_es"].translate(en)
+        es = [x.upper() if s else x for x, s in zip(t["en_es"].translate(en), signs)]
     except Exception as e:  # nunca romper el subtitulo por la traduccion
         log("traduccion fallo:", repr(e))
         es = [""] * len(pieces)
@@ -404,15 +414,15 @@ def parse_srt(raw):
     cues = []
     for block in re.split(r"\n\s*\n", raw):
         lines = [l for l in block.split("\n") if l.strip()]
-        for i, l in enumerate(lines):
-            m = TIME.search(l)
-            if m:
-                text = [html.unescape(TAGS.sub("", x)).strip() for x in lines[i + 1:]]
-                text = [x for x in text if x]
-                if text:
-                    g = m.groups()
-                    cues.append({"a": to_ms(*g[:4]), "b": to_ms(*g[4:]), "lines": text})
-                break
+        times = [(i, m) for i, m in enumerate(map(TIME.search, lines)) if m]  # mas de uno si falta el renglon en blanco
+        for (i, m), (end, _) in zip(times, times[1:] + [(len(lines), None)]):
+            if end < len(lines) and end - 1 > i and lines[end - 1].strip().isdigit():
+                end -= 1  # el numero de la linea siguiente
+            text = [html.unescape(TAGS.sub("", x)).strip() for x in lines[i + 1:end]]
+            text = [x for x in text if x]
+            if text:
+                g = m.groups()
+                cues.append({"a": to_ms(*g[:4]), "b": to_ms(*g[4:]), "lines": text})
     cues.sort(key=lambda c: c["a"])
     return cues
 
@@ -468,7 +478,7 @@ def align(zh, tgt):
     return best
 
 
-def assign(zh, tgt, sc, off):
+def assign(zh, tgt, sc=1.0, off=0.0):
     """Para cada linea china, el texto de las lineas del otro idioma que se superponen con ella
     (al menos la mitad de la mas corta de las dos)."""
     import numpy as np
@@ -485,6 +495,166 @@ def assign(zh, tgt, sc, off):
         js = np.nonzero(ov >= 0.5 * shortest)[0]
         out.append(" ".join(texts[j] for j in js))
     return out
+
+
+# ---------------------------------------------------------------- huecos
+# En muchos subtitulos chinos hay momentos sin nada mientras los otros idiomas siguen: juntan dos frases en una linea, que
+# se va antes de que digan la segunda, y no traen los carteles. El ingles dice en que momento va cada cosa.
+GAPS_VERSION = 1  # cambiarlo vuelve a armar peliculas y series (cambiar DATA_VERSION obliga a transcribir de nuevo los videos)
+GAP_MAX = 25000  # ms que puede haber entre la linea que junta dos frases y el momento en que se dice la segunda
+GAP_GAIN = 7.5  # cuanto mas creible (en logaritmo) tiene que ser la linea separada que como estaba: las que juntan dos frases
+# dieron de 9 a 29 y las otras no pasaron de 6 (medido con 7 peliculas y series)
+CUT_ZH = re.compile(r"\s+|(?<=[。！？!?；;…，,])(?=[^\W\d])")
+CUT_ES = re.compile(r"(?<=[.!?…])\s+")
+WORDS = re.compile(r"\w")
+NOISE = re.compile(r"\[[^\]]*\]|\([^)]*\)|[♪♫]")  # "[musica]", "(rie)": lo que agregan los subtitulos para sordos
+FILLER = re.compile(r"(?:\W*\b(?:m+h*m*|h+m+|[aeou]+h*|u+[fgp]+h?|h+u*h+|h[aeu]+h*|a+y+|o+y+|u+y+|ts+k*|s+h+|p+s+t+|p+f+|(?:ja)+|(?:ha)+|(?:je)+|(?:he)+)\b)+\W*",
+                    re.I)  # "Mmm", "Ah", "Ja, ja": solas no hacen falta
+CREDITS = re.compile(r"字幕|翻译|翻譯|校对|校對|时间轴|時間軸|压制|壓制|微信|微博|公众号|仅供|請勿|www\.|\.(?:com|net|org|tv)\b|https?:|@"
+                     r"|subtitl|subbed|\bsubs?\b|translat|\bsync|\btiming\b|encoded|ripped|subt[ií]tul|traducid|traducci[oó]n|sincroniz"
+                     r"|correcci[oó]n (?:por|de)|coordinaci[oó]n|fansub|\bteam\b", re.I)
+
+
+def cue_text(c):
+    return " ".join(c["lines"])
+
+
+def uncovered(cues, base, limit=0.15):
+    """Las lineas que caen donde base no tiene (casi) nada, y que tampoco van con ninguna de sus lineas (ver assign)."""
+    import numpy as np
+
+    a = np.array([c["a"] for c in base], float)
+    b = np.array([c["b"] for c in base], float)
+    out = []
+    for c in cues:
+        size = max(1, c["b"] - c["a"])
+        over = (np.minimum(b, c["b"]) - np.maximum(a, c["a"])).clip(min=0)
+        if over.sum() < limit * size and not (over >= 0.5 * np.minimum(b - a, size).clip(min=1)).any():
+            out.append(c)
+    return out
+
+
+def spoken(cues):
+    """Solo lo que se dice o se lee: sin descripciones de sonidos ni creditos de los subtitulos."""
+    out = []
+    for c in cues:
+        text = " ".join(NOISE.sub(" ", cue_text(c)).split())
+        if LATIN2.search(text) and not CREDITS.search(text) and not FILLER.fullmatch(text):
+            out.append({"a": c["a"], "b": c["b"], "lines": [text]})
+    return out
+
+
+def _room(cues, a, b):
+    """El lugar libre para una linea nueva, sin pisar la de antes ni la de despues. None si no entra."""
+    a = max([a] + [c["b"] for c in cues if c["a"] <= a])
+    b = min([max(b, a + 1200)] + [c["a"] for c in cues if c["a"] > a])
+    return (a, b) if b - a >= 400 else None
+
+
+def unmerge(cues, ref, cut, score):
+    """Separa las lineas que juntan dos frases y pone la segunda en el momento en que se dice.
+    ref: el ingles, con los tiempos de este subtitulo.  Devuelve (lineas, separadas)."""
+    import bisect
+
+    cues, seen, done = sorted(cues, key=lambda c: c["a"]), set(), []
+    for _ in range(10):  # una linea puede juntar mas de dos frases
+        starts = [c["a"] for c in cues]
+        jobs, busy = [], set()
+        for e in uncovered(ref, cues):
+            k = bisect.bisect_left(starts, e["a"]) - 1
+            if k < 0 or k in busy or (starts[k], e["a"]) in seen or e["a"] - cues[k]["b"] > GAP_MAX:
+                continue
+            seen.add((starts[k], e["a"]))
+            host, text = cues[k], cue_text(cues[k])
+            cuts = [(text[:m.end()].strip().rstrip("，,"), text[m.end():].strip()) for m in cut.finditer(text)]
+            cuts = [c for c in cuts if WORDS.search(c[0]) and WORDS.search(c[1])]
+            if not cuts:
+                continue
+            busy.add(k)
+            heard = [cue_text(r) for r in ref if r is not e and min(r["b"], host["b"]) - max(r["a"], host["a"])
+                     >= 0.5 * min(r["b"] - r["a"], host["b"] - host["a"])]
+            jobs.append({"k": k, "text": text, "cuts": cuts, "heard": " ".join(heard), "said": cue_text(e), "e": e})
+        if not jobs:
+            break
+        new = []
+        for job, gains in zip(jobs, score(jobs, cues)):
+            best = max(gains)
+            if best < GAP_GAIN:
+                continue
+            # sin ingles para la primera parte no se sabe bien donde cortar: llevarse lo menos posible
+            n = gains.index(best) if job["heard"] else max(i for i, g in enumerate(gains) if g >= best - 4)
+            host, e = cues[job["k"]], job["e"]
+            short = {**host, "b": min(host["b"], e["a"]), "lines": [job["cuts"][n][0]]}
+            room = _room([c for c in cues if c is not host] + [short], e["a"], e["b"])
+            if room:
+                cues[job["k"]] = short
+                new.append({**host, "a": room[0], "b": room[1], "lines": [job["cuts"][n][1]]})
+                done.append({"a": room[0], "gana": round(best, 1), "queda": job["cuts"][n][0], "pasa": job["cuts"][n][1], "en": job["said"]})
+        cues = sorted(cues + new, key=lambda c: c["a"])
+    return cues, done
+
+
+def merged_zh(jobs, cues):
+    """Cuanto mas creible es cada corte que la linea entera, segun el traductor chino -> ingles."""
+    t = tools()
+    pairs, plan = {}, []
+
+    def ask(zh, en):
+        return pairs.setdefault((t["t2s"].convert(zh), en), len(pairs))
+
+    for j in jobs:
+        others = [cue_text(cues[k]) for k in (j["k"] - 9, j["k"] - 6, j["k"] + 6, j["k"] + 9) if 0 <= k < len(cues)]
+        by_chance = lambda en: [ask(zh, en) for zh in others]  # ese ingles, a partir de un chino que no tiene nada que ver
+        if j["heard"]:
+            plan.append((by_chance(j["said"]), ask(j["text"], j["heard"]), by_chance(j["heard"]),
+                         [(ask(left, j["heard"]), ask(right, j["said"])) for left, right in j["cuts"]]))
+        else:
+            plan.append((by_chance(j["said"]), ask(j["text"], j["said"]), None, [(None, ask(right, j["said"])) for _left, right in j["cuts"]]))
+    p = t["zh_en"].score(list(pairs))
+    mean = lambda ks: sum(p[k] for k in ks) / len(ks)
+    out = []
+    for said, whole, heard, cuts in plan:
+        if not said:
+            out.append([float("-inf")] * len(cuts))
+        elif heard:  # y ademas lo que se dice primero tiene que salir de la primera parte: si no, el ingles esta corrido
+            out.append([p[left] + p[right] - p[whole] - mean(said) if p[left] - mean(heard) >= 3 else float("-inf") for left, right in cuts])
+        else:  # sin ingles para la primera parte, puede ser que toda la linea sea eso, un poco corrida
+            out.append([min(p[right] - mean(said), GAP_GAIN + p[right] - p[whole]) for _left, right in cuts])
+    return out
+
+
+def merged_es(jobs, cues):
+    """Lo mismo con un subtitulo en espanol, segun el traductor ingles -> espanol."""
+    pairs, plan = {}, []
+
+    def ask(en, es):
+        return pairs.setdefault((en, es), len(pairs))
+
+    for j in jobs:
+        plan.append((ask(j["heard"], j["text"]), [(ask(j["heard"], left), ask(j["said"], right)) for left, right in j["cuts"]]) if j["heard"] else None)
+    p = tools()["en_es"].score(list(pairs))
+    out = []
+    for j, x in zip(jobs, plan):
+        out.append([p[left] + p[right] - p[x[0]] for left, right in x[1]] if x else [float("-inf")] * len(j["cuts"]))
+    return out
+
+
+def add_missing(cues, other):
+    """Suma lo que otro subtitulo chino trae donde este no tiene nada (carteles, frases salteadas).  Devuelve (lineas, sumadas)."""
+    han = lambda x: set(HAN.findall(tools()["t2s"].convert(x)))
+    cues, done = sorted(cues, key=lambda c: c["a"]), []
+    for o in uncovered(other, cues):
+        text = cue_text(o)
+        mine = han(text)
+        sign = re.fullmatch(r"[（(【\[「《].*[）)】\]」》]", text)
+        near = [c for c in cues if c["b"] > o["a"] - 8000 and c["a"] < o["b"] + 8000]
+        if not mine or CREDITS.search(text) or (not sign and any(len(mine & han(cue_text(c))) >= 0.6 * len(mine) for c in near)):
+            continue  # la misma frase, dicha un poco antes o despues
+        room = _room(cues, o["a"], o["b"])
+        if room:
+            done.append({"a": room[0], "b": room[1], "lines": o["lines"]})
+            cues = sorted(cues + done[-1:], key=lambda c: c["a"])
+    return cues, done
 
 
 # ---------------------------------------------------------------- OpenSubtitles
@@ -527,18 +697,34 @@ def candidates(kind, vid, codes, ref):
     return sorted(subs, key=rank)
 
 
+BROKEN = re.compile(r"[ÃÂ][\x80-\xbf]|â[€™\x80-\x99]")  # "MamÃ¡", "â™ª": un archivo que alguien paso dos veces a UTF-8
+
+
+@functools.lru_cache(maxsize=16)  # el ingles se usa para el chino y para el espanol
 def download(url):
     r = requests.get(url, timeout=30)
     r.raise_for_status()
-    return r.content.decode("utf-8", "replace")
+    text = r.content.decode("utf-8", "replace")
+    if len(BROKEN.findall(text)) >= 5:
+        text = "\n".join(_unbreak(l) for l in text.split("\n"))
+    return text
+
+
+def _unbreak(line):
+    def byte(ch):
+        try:
+            return ch.encode("cp1252")
+        except UnicodeError:
+            return ch.encode("latin-1")
+
+    try:
+        return b"".join(map(byte, line)).decode("utf-8")
+    except UnicodeError:
+        return line
 
 
 # ---------------------------------------------------------------- procesamiento
 PINYIN_MARKS = re.compile(r"[āēīōūǖǎěǐǒǔǚàèìòùǜ]")  # el espanol nunca usa estas tildes
-
-
-def stage1(raw):
-    return stage1_cues(parse_srt(raw))
 
 
 def stage1_cues(parsed):
@@ -560,8 +746,8 @@ def stage1_cues(parsed):
     return {"v": DATA_VERSION, "cues": cues}
 
 
-def _first_aligned(cues, sources, label):
-    """sources: [(nombre, funcion que devuelve las lineas ya parseadas)].  Devuelve (textos por linea china, info)
+def _aligned(cues, sources, label=None, chinese=False):
+    """sources: [(nombre, funcion que devuelve las lineas ya parseadas)].  Devuelve (lineas con los tiempos del chino, info)
     del primero que alinea con el chino."""
     for name, load in sources:
         try:
@@ -569,14 +755,21 @@ def _first_aligned(cues, sources, label):
         except Exception as e:
             log(f"  no pude bajar {label} {name}: {e!r}")
             continue
-        if len(tgt) < 3 or han_ratio(tgt) > 0.2:
+        if len(tgt) < 3 or (han_ratio(tgt) < 0.5 if chinese else han_ratio(tgt) > 0.2):
             continue
         score, sc, off = align(cues, tgt)
-        log(f"  {label} {name}: coincide {score:.0%} (escala {sc:.4f}, desfase {off / 1000:+.2f}s)")
+        if label:
+            log(f"  {label} {name}: coincide {score:.0%} (escala {sc:.4f}, desfase {off / 1000:+.2f}s)")
         if score >= MIN_SCORE:
             info = {"archivo": name, "coincidencia": round(score, 3), "escala": sc, "desfase_ms": round(off)}
-            return assign(cues, tgt, sc, off), info
+            return [{**c, "a": c["a"] * sc + off, "b": c["b"] * sc + off} for c in tgt], info
     return None, None
+
+
+def _first_aligned(cues, sources, label):
+    """Lo mismo, pero devuelve el texto que le toca a cada linea china."""
+    tgt, info = _aligned(cues, sources, label)
+    return (assign(cues, tgt), info) if tgt else (None, None)
 
 
 def _os_sources(kind, vid, codes, ref, tries):
@@ -584,23 +777,51 @@ def _os_sources(kind, vid, codes, ref, tries):
             for c in candidates(kind, vid, codes, ref)[:tries]]
 
 
+def english_times(cues, kind, vid, ref):
+    """El ingles con los tiempos del chino, para saber cuando se dice cada cosa.  [] si no hay."""
+    return spoken(_aligned(cues, _os_sources(kind, vid, EN_CODES, ref, 2))[0] or [])
+
+
+def fill_gaps(cues, kind, vid, i):
+    """Completa los momentos en que este subtitulo chino no tiene nada.  Devuelve (lineas, cuantas separo y cuantas sumo)."""
+    entries, info = zh_entries(kind, vid), {"separadas": 0, "sumadas": 0}
+    try:
+        both = sum(han_ratio([c]) and any(LATIN2.search(l) and not HAN.search(l) for l in c["lines"]) for c in cues)
+        if both < 0.3 * len(cues):  # los que ya traen el ingles al lado van linea por linea
+            cues, done = unmerge(cues, english_times(cues, kind, vid, entries[i]), CUT_ZH, merged_zh)
+            info["separadas"] = len(done)
+        others = [e for k, e in enumerate(entries) if k != i][:3]
+        for e in others:
+            other, _ = _aligned(cues, [(e.get("subtitleFileName") or e.get("id"), lambda: parse_srt(download(e["url"])))], chinese=True)
+            if other:
+                cues, done = add_missing(cues, other)
+                info["sumadas"] += len(done)
+    except Exception as e:  # sin esto se ve igual que antes
+        log("huecos: no pude completarlos:", repr(e))
+    return cues, info
+
+
 def stage2(d, kind, vid, ref):
     """Agrega el espanol a cada linea (subtitulos de OpenSubtitles)."""
-    fill_spanish(d, _os_sources(kind, vid, ES_CODES, ref, 3), lambda: _os_sources(kind, vid, EN_CODES, ref, 2))
+    fill_spanish(d, _os_sources(kind, vid, ES_CODES, ref, 3), lambda: _os_sources(kind, vid, EN_CODES, ref, 2),
+                 english_times(d["cues"], kind, vid, ref))
 
 
-def fill_spanish(d, es_sources, en_sources):
+def fill_spanish(d, es_sources, en_sources, times=None):
     """es_sources: subtitulos en espanol hechos por personas; en_sources: funcion que devuelve los de ingles
-    (se piden solo si hacen falta)."""
+    (se piden solo si hacen falta).  times (peliculas y series): ver english_times; con eso se separa lo que el espanol trae
+    junto, y donde el chino no tiene nada queda al menos el espanol."""
     cues = d["cues"]
     n = len(cues)
     es, src = [""] * n, [""] * n
     info = {}
     # 1) espanol hecho por personas
-    texts, inf = _first_aligned(cues, es_sources, "español")
-    if texts:
+    human, inf = _aligned(cues, es_sources, "español")
+    if human:
+        if times:
+            human, _ = unmerge(human, times, CUT_ES, merged_es)
         info["espanol_humano"] = inf
-        for i, txt in enumerate(texts):
+        for i, txt in enumerate(assign(cues, human)):
             if txt:
                 es[i], src[i] = txt, "es"
     # 2) lineas en ingles dentro del propio subtitulo chino (subtitulos bilingues)
@@ -625,6 +846,16 @@ def fill_spanish(d, es_sources, en_sources):
     for c, e, s in zip(cues, es, src):
         c["es"], c["es_src"] = e, s
     info["lineas"] = {"espanol_humano": src.count("es"), "desde_ingles": src.count("en"), "desde_chino": src.count("zh")}
+    # 5) donde el chino no tiene nada y los otros idiomas si, al menos el espanol
+    if times is not None:
+        alone = uncovered(spoken(human) if human else times, cues)
+        texts = [cue_text(c) for c in alone]
+        for c, txt in zip(alone, texts if human else mt_lines(texts, "en")):
+            room = _room(d["cues"], c["a"], c["b"])
+            if txt and room:
+                d["cues"] = sorted(d["cues"] + [{"a": room[0], "b": room[1], "zh": "", "py": "", "pyc": "", "en": "", "es": txt,
+                                                 "es_src": "es" if human else "en"}], key=lambda x: x["a"])
+        info["lineas"]["solo_espanol"] = len(d["cues"]) - n
     d["es_info"] = info
     d["es_done"] = True
 
@@ -645,12 +876,13 @@ def get_data(kind, vid, i, need_es):
     path = data_path(src)
     with klock(src):
         d = read_json(path)
-        if not d or d.get("v") != DATA_VERSION:
+        if not d or d.get("v") != DATA_VERSION or d.get("huecos_v") != GAPS_VERSION:
             t0 = time.time()
-            d = stage1(download(src))
-            d.update(src=src, archivo=ref.get("subtitleFileName"))
+            cues, gaps = fill_gaps(parse_srt(download(src)), kind, vid, i)
+            d = stage1_cues(cues)
+            d.update(src=src, archivo=ref.get("subtitleFileName"), huecos_v=GAPS_VERSION, huecos=gaps)
             write_json(path, d)
-            log(f"chino+pinyin listo: {vid} #{i} ({len(d['cues'])} lineas, {time.time() - t0:.0f}s)")
+            log(f"chino+pinyin listo: {vid} #{i} ({len(d['cues'])} lineas, {gaps}, {time.time() - t0:.0f}s)")
         if need_es and not d.get("es_done"):
             t0 = time.time()
             stage2(d, kind, vid, ref)
@@ -662,13 +894,14 @@ def get_data(kind, vid, i, need_es):
 def render(d, mode):
     colors = cfg().get("colores_tono", True)
     blocks = []
-    for n, c in enumerate(d["cues"], 1):
-        lines = [c["zh"]]
+    for c in d["cues"]:
+        lines = [c["zh"]] if c["zh"] else []
         if mode["py"] and c["py"]:
             lines.append(c["pyc"] if colors else f"<i>{c['py']}</i>")
         if mode["es"] and c.get("es"):
             lines.append(c["es"])
-        blocks.append(f"{n}\n{fmt_time(c['a'])} --> {fmt_time(c['b'])}\n" + "\n".join(lines) + "\n")
+        if lines:  # donde el chino no tiene nada solo hay espanol, y no va en los modos sin espanol
+            blocks.append(f"{len(blocks) + 1}\n{fmt_time(c['a'])} --> {fmt_time(c['b'])}\n" + "\n".join(lines) + "\n")
     return "\n".join(blocks)
 
 
@@ -1100,7 +1333,8 @@ def yt_delete(vid):
         db = yt_db()
         if vid in db:
             # se recuerda el archivo para que la carpeta no lo vuelva a agregar
-            db[vid] = {"id": vid, "titulo": db[vid].get("titulo"), "borrado": True, "archivo": db[vid].get("archivo")}
+            db[vid] = {"id": vid, "titulo": db[vid].get("titulo"), "borrado": True, "archivo": db[vid].get("archivo"),
+                       "copias": db[vid].get("copias") or []}
             write_json(YT_DB, db)
     for p in own:
         if p and os.path.exists(p):
@@ -1122,12 +1356,10 @@ def ydl(extra=None):
 
 
 def yt_video_path(vid):
-    for ext in ("mp4", "mkv", "webm"):
-        p = os.path.join(YT_VIDEOS, f"{vid}.{ext}")
-        if os.path.exists(p):
-            return p
-    p = (yt_db().get(vid) or {}).get("archivo")  # video de tu carpeta
-    return p if p and os.path.exists(p) else None
+    e = yt_db().get(vid) or {}
+    paths = [os.path.join(YT_VIDEOS, f"{vid}.{ext}") for ext in ("mp4", "mkv", "webm")]
+    paths.insert(0 if e.get("local") else 3, e.get("archivo"))  # "archivo": el video de tu carpeta
+    return next((p for p in paths if p and os.path.exists(p)), None)
 
 
 # ---------------------------------------------------------------- videos de tu carpeta
@@ -1136,6 +1368,7 @@ def yt_video_path(vid):
 #   Chino TV\<titulo>\<titulo>.mp4  +  <titulo>.zh-Hans.srt / .es.srt / .en.srt   (los .srt son opcionales)
 # Si hay .srt en chino se usa; si no, se transcribe el audio. Si los .srt llegan o cambian despues, se rehace.
 # Si el nombre coincide con un video de YouTube de la lista que no se pudo bajar, se usa ese archivo.
+# Si es otra copia de uno que ya esta (mismo titulo y misma duracion), se usa la que se ve mejor, con los mismos subtitulos.
 LOCAL_TYPES = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".mkv": "video/x-matroska",
                ".webm": "video/webm"}
 YT_THUMBS = os.path.join(YT_DIR, "miniaturas")
@@ -1180,8 +1413,78 @@ def local_id(path):
     return base64.urlsafe_b64encode(digest).decode()[:11]
 
 
+QUALITY_TAG = r"(?<![a-z0-9])(?:\d{3,4}p\d*|[248]k|u?f?hd|\d+ ?fps|h\.?26[45]|avc|aac|vp0?9|av1)(?![a-z0-9])"
+QUALITY_TAGS = re.compile(rf"[\[(（][^\])）]*{QUALITY_TAG}[^\])）]*[\])）]|{QUALITY_TAG}", re.I)  # "(1080p_30fps_H264)"
+
+
+def local_twin(path, db):
+    """El video de la lista del que este archivo es otra copia: el mismo titulo (o el codigo de YouTube en el nombre) y la
+    misma duracion.  El titulo tiene que ser igual, no parecido: "Cap 1" y "Cap 2" de una serie pueden durar lo mismo."""
+    stem = lambda p: os.path.splitext(os.path.basename(p or ""))[0]
+    title = lambda s: _norm_title(QUALITY_TAGS.sub(" ", (s or "").replace("_", " ")))
+    cut = lambda a, b: min(len(a), len(b)) >= 40 and (a.startswith(b) or b.startswith(a))  # un nombre largo cortado
+    name, dur = title(stem(path)), None
+    for vid, e in db.items():
+        if e.get("borrado") or e.get("estado") != "listo" or not yt_video_path(vid):
+            continue
+        titles = [t for t in (title(e.get("titulo")), title(stem(e.get("archivo")))) if t]
+        if vid in stem(path) or (name and any(name == t or cut(name, t) for t in titles)):
+            dur = probe_duration(path) if dur is None else dur
+            if dur and abs(dur - int(e.get("duracion") or 0)) <= 2:
+                return vid
+    return None
+
+
+def local_copy(vid, path):
+    """Otra copia de un video que ya esta en la lista: queda la que se ve mejor, con los subtitulos que ya tenia."""
+    with _yt_lock:
+        db = yt_db()
+        e, old = db[vid], yt_video_path(vid)
+        new_q, old_q = probe_quality(path), probe_quality(old)
+        spare = [p for p in e.get("copias") or [] if p != path]
+        if new_q > old_q:
+            if os.path.dirname(old) != YT_VIDEOS:
+                spare.append(old)
+            e.update(local=True, archivo=path, tamano=os.path.getsize(path), calidad=new_q, subs_archivo=sidecar_signature(path))
+        else:
+            spare.append(path)
+        e["copias"] = spare
+        write_json(YT_DB, db)
+    log(f"Carpeta: otra copia de {e.get('titulo')} en {new_q}p, " + (f"la uso en lugar de la de {old_q}p" if new_q > old_q else f"sigo con la de {old_q}p"))
+
+
+def local_replaced(vid, e, path):
+    """Bajaron el video de nuevo en el mismo lugar: si dura lo mismo (otra calidad), los subtitulos siguen sirviendo."""
+    if abs(probe_duration(path) - int(e.get("duracion") or 0)) <= 2:
+        q = probe_quality(path)
+        log(f"Carpeta: {e.get('titulo')} ahora esta en {q}p")
+        yt_update(vid, tamano=os.path.getsize(path), calidad=q)
+    else:
+        log(f"Carpeta: cambio el video de {e.get('titulo')}, rehago los subtítulos")
+        local_redo(vid)
+    _yt_wake.set()
+
+
+def local_redo(vid):
+    try:
+        os.remove(yt_data_path(vid))
+    except FileNotFoundError:
+        pass
+    yt_update(vid, estado="en cola")
+    _yt_wake.set()
+
+
+def entry_subs(e):
+    """Los .srt del video: los del archivo que se usa o, si no tiene en chino, los de otra copia."""
+    found = [sidecar_subs(p) for p in (e.get("archivo"), *(e.get("copias") or [])) if p]
+    return next((s for s in found if s.get("zh")), found[0] if found else {})
+
+
 def local_add(path):
     stem = os.path.splitext(os.path.basename(path))[0]
+    twin = local_twin(path, yt_db())
+    if twin:
+        return local_copy(twin, path)
     with _yt_lock:
         db = yt_db()
         vid = local_match(stem, db)
@@ -1286,9 +1589,14 @@ def scan_local_folder():
     folder = local_folder()
     os.makedirs(folder, exist_ok=True)
     for vid, e in yt_db().items():  # sacado de la lista y sin archivo: si lo volves a bajar, tiene que aparecer
+        spare = [p for p in e.get("copias") or [] if os.path.exists(p)]
         if e.get("borrado") and e.get("archivo") and not os.path.exists(e["archivo"]):
-            yt_update(vid, archivo=None)
+            yt_update(vid, archivo=None, copias=spare)
+        elif e.get("local") and spare and not os.path.exists(e.get("archivo") or ""):  # borraste la que se usaba: queda otra
+            yt_update(vid, archivo=spare[0], copias=spare[1:], tamano=os.path.getsize(spare[0]), calidad=probe_quality(spare[0]),
+                      subs_archivo=sidecar_signature(spare[0]))
     known = {os.path.normcase(e["archivo"]): (v, e) for v, e in yt_db().items() if e.get("archivo")}
+    spares = {os.path.normcase(p) for e in yt_db().values() for p in e.get("copias") or []}
     for path in folder_videos(folder):
         vid, e = known.get(os.path.normcase(path), (None, None))
         try:
@@ -1303,15 +1611,13 @@ def scan_local_folder():
         if prev != now or time.time() - newest <= 20 or not st.st_size:
             continue
         if not e:
-            local_relocate(path) or local_add(path)
+            if os.path.normcase(path) not in spares:
+                local_relocate(path) or local_add(path)
         elif e.get("estado") in ("listo", "error") and e.get("local") and e.get("subs_archivo", []) != subs:
             log(f"Carpeta: cambiaron los .srt de {e.get('titulo')}, rehago los subtítulos")
-            try:
-                os.remove(yt_data_path(vid))
-            except FileNotFoundError:
-                pass
-            yt_update(vid, estado="en cola")
-            _yt_wake.set()
+            local_redo(vid)
+        elif e.get("estado") == "listo" and e.get("local") and e.get("tamano") not in (None, st.st_size):
+            local_replaced(vid, e, path)
 
 
 def local_scanner():
@@ -1323,16 +1629,28 @@ def local_scanner():
         time.sleep(30)
 
 
-def probe_duration(path):
+def _ffprobe(path, *what):
     fp = shutil.which("ffprobe")
-    if not fp:
-        return 0
-    p = subprocess.run([fp, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path], capture_output=True,
-                       text=True, timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if not fp or not path:
+        return ""
+    return subprocess.run([fp, "-v", "error", *what, "-of", "csv=p=0", path], capture_output=True, text=True, timeout=120,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip()
+
+
+def probe_duration(path):
     try:
-        return int(float(p.stdout.strip()))
+        return int(float(_ffprobe(path, "-show_entries", "format=duration")))
     except ValueError:
         return 0
+
+
+def probe_quality(path):
+    """360, 720, 1080...: el alto que tendria la imagen en 16:9 (una pelicula de 1920x800 es 1080).  0 si no se sabe."""
+    m = re.match(r"(\d+),(\d+)", _ffprobe(path, "-select_streams", "V:0", "-show_entries", "stream=width,height"))
+    if not m:
+        return 0
+    w, h = int(m[1]), int(m[2])
+    return max(min(w, h), round(max(w, h) * 9 / 16))
 
 
 def make_thumbnail(path, vid, dur):
@@ -1359,11 +1677,12 @@ def yt_process_local(vid):
             return
         dur = probe_duration(path)
         subs = sidecar_signature(path)
-        upd = {"duracion": dur, "estado": "subtitulos", "error": None, "tamano": os.path.getsize(path), "subs_archivo": subs}
+        upd = {"duracion": dur, "estado": "subtitulos", "error": None, "tamano": os.path.getsize(path), "subs_archivo": subs,
+               "calidad": probe_quality(path)}
         if not e.get("miniatura") and make_thumbnail(path, vid, dur):
             upd["miniatura_local"] = True
         yt_update(vid, **upd)
-        data = yt_build_data(vid, {}, sidecar_subs(path))
+        data = yt_build_data(vid, {}, entry_subs(e))
         yt_update(vid, estado="listo", origen_chino=data.get("origen_chino"), lineas_es=data["es_info"]["lineas"])
 
 
@@ -1568,6 +1887,7 @@ def yt_process(vid):
             with ydl({"format": YT_FORMAT, "merge_output_format": "mp4",
                       "outtmpl": os.path.join(YT_VIDEOS, "%(id)s.%(ext)s")}) as y:
                 y.download([url])
+            yt_update(vid, calidad=probe_quality(yt_video_path(vid)))
             log(f"YouTube {vid}: video bajado ({time.time() - t0:.0f}s)")
         if not (data and data.get("v") == DATA_VERSION):
             yt_update(vid, estado="subtitulos")
@@ -1598,6 +1918,17 @@ def yt_sync_playlist():
 
 
 def yt_cleanup():
+    db = yt_db()
+    for vid, e in db.items():
+        if e.get("estado") == "listo" and not e.get("borrado") and "calidad" not in e and yt_video_path(vid):
+            yt_update(vid, calidad=probe_quality(yt_video_path(vid)))  # los de antes de la v2.11.3
+    for f in os.listdir(YT_VIDEOS):  # lo que habia bajado el addon y en tu carpeta ya esta en mejor calidad
+        e = db.get(f.split(".")[0]) or {}
+        if e.get("local") and os.path.exists(e.get("archivo") or ""):
+            try:
+                os.remove(os.path.join(YT_VIDEOS, f))
+            except OSError:  # lo estan mirando
+                pass
     files = sorted((os.path.join(YT_VIDEOS, f) for f in os.listdir(YT_VIDEOS)), key=os.path.getmtime)
     total = sum(os.path.getsize(f) for f in files)
     while files and total > YT_MAX_GB * 1024 ** 3:
@@ -1949,7 +2280,7 @@ class H(BaseHTTPRequestHandler):
             if vp:
                 ext = os.path.splitext(vp)[1].lower()
                 streams.append({"url": f"{self.base()}/youtube/video/{vid}{ext}", "name": "PC",
-                                "title": "Desde tu PC" + (" (tu carpeta)" if e.get("local") else " (hasta 1080p)"),
+                                "title": "Desde tu PC" + (f" · {e['calidad']}p" if e.get("calidad") else ""),
                                 "behaviorHints": {"bingeGroup": "youtube-chino"}})
             else:
                 _yt_wake.set()
