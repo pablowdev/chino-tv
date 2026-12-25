@@ -666,12 +666,14 @@ def _anki_done_ids(srv):
     return set(done.keys()), set(pend.keys())
 
 
-# Stremio para Android (tele incluida) titula cada subtítulo con el nombre del addon: los 4 dirían «Chino TV». Pero le da un
-# renglón a cada idioma y, si no conoce el código, lo muestra con la primera letra en mayúscula: con un código por modo,
-# cada uno tiene su renglón. Visto en la tele: tiene que ser una sola palabra de 5 a 8 letras, sin tilde, ñ ni números. Con
-# guiones se ve lindo («Chino (con_Pinyin)»), pero Stremio toma a todos esos por el mismo idioma y deja uno solo.
-STREMIO_ANDROID_LANGS = {"completo": "completo", "pinyin": "pinyin", "espanol": "bilingue", "hanzi": "chino"}
-STREMIO_ANDROID_HELP = "«Completo» (los 3), «Pinyin» (chino y pinyin), «Bilingue» (chino y español) o «Chino» (solo chino)"
+# Stremio para Android (tele incluida) escribe el nombre del addon en todos los subtítulos y no mira `label`: dentro de un mismo
+# idioma los 4 modos dicen «Chino TV» y no se sabe cuál es cuál (v2.11.1, el usuario lo rechazó). El único texto propio de cada
+# uno es el «idioma»: si no conoce el código, lo muestra con la primera letra en mayúscula. Por eso va un código por modo, y los
+# 4 empiezan igual para salir seguidos: con nombres sueltos (v2.8.6) quedaban desparramados entre los demás idiomas.
+# Cada uno tiene que ser una sola palabra de 5 a 8 letras, sin tilde, ñ ni números: con espacios o guiones se vería mejor, pero
+# Stremio toma a todos esos códigos por el mismo idioma y deja uno solo.
+STREMIO_ANDROID_LANGS = {"completo": "chinotri", "pinyin": "chinopin", "espanol": "chinoesp", "hanzi": "chino"}
+STREMIO_ANDROID_HELP = "«Chinotri» (los 3 juntos), «Chinopin» (chino y pinyin), «Chinoesp» (chino y español) y «Chino» (solo chino)"
 
 
 STREMIO_NOTES = {
@@ -738,7 +740,7 @@ p{{color:#93a1b8;line-height:1.5;font-size:.94rem;margin:8px 0 14px}}
   <span class="tag">🎬 Tu fila «Chino TV»</span>
 </div>
 <a class="btn" href="{html.escape(primary["install_url"])}">📺 Instalar Chino TV en Stremio</a>
-<p class="note">En la tele los elegís en Subtítulos, en la lista de idiomas: {STREMIO_ANDROID_HELP}.</p>
+<p class="note">En la tele, en Subtítulos, son cuatro renglones seguidos: {STREMIO_ANDROID_HELP}.</p>
 {aviso}
 </div></body></html>"""
 
@@ -778,7 +780,7 @@ def _handle_stremio_allinone(handler, srv, path):
             srv.prewarm(kind, vid)
             qvid = urllib.parse.quote(vid)
             # Van siempre los 4: el usuario quiere un solo addon con todas las opciones. Stremio en la PC y en la web manda
-            # Origin y muestra `label`; la app de Android no lo manda y se guía por el código de idioma.
+            # Origin y muestra `label`; la app de Android no lo manda y del subtítulo solo muestra el código de idioma.
             android = not handler.headers.get("Origin")
             srv.log("Stremio pide subtítulos desde", "Android" if android else "PC o web", "-", (handler.headers.get("User-Agent") or "sin nombre")[:80])
             for key in ("completo", "pinyin", "espanol", "hanzi"):
