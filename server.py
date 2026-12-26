@@ -19,6 +19,7 @@ Addon de Stremio para aprender mandarin: subtitulos 中文 / pinyin / espanol.
 Uso:  venv\\Scripts\\python.exe server.py [--public URL] [--sin-tareas]     (escucha en 127.0.0.1:7010)
 Pagina con los enlaces de instalacion:  <URL>/instalar
 """
+import collections
 import contextlib
 import functools
 import gc
@@ -56,7 +57,7 @@ PORT = int(os.environ.get("PORT", "7010"))
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")
 OS_ADDON = "https://opensubtitles-v3.strem.io"
 CINEMETA = "https://v3-cinemeta.strem.io"
-VERSION = "2.12.0"
+VERSION = "2.12.1"
 DATA_VERSION = 3  # cambiarlo invalida la cache de subtitulos procesados
 LANG = "zho"  # codigo ISO real: la tele lo muestra dentro del grupo "Chino / 中文"
 
@@ -1017,7 +1018,7 @@ def prewarm(kind, vid):
 # ---------------------------------------------------------------- traduccion con IA
 # La version rapida esta en segundos y es la que se entrega primero: la tele espera 8 segundos y se rinde. Despues, de fondo, la IA
 # (traductor.py) rehace lo que no tradujo una persona y lo guarda en el mismo lugar. docs/PROYECTO.md, "Traduccion con IA".
-IA_VERSION = 1  # cambiarlo hace que la IA traduzca todo de nuevo
+IA_VERSION = 2  # cambiarlo hace que la IA traduzca todo de nuevo
 IA_SAVE_S = 20  # cada cuanto guarda lo que lleva hecho
 IA_LINES_S = {"grande": 3.5, "chico": 1.5}  # renglones por segundo, hasta medirlo en esta PC
 ia = traductor.Traductor(os.path.join(RECURSOS, "models", "traductor"), log)
@@ -1085,6 +1086,15 @@ def ia_siguiente():
     return None
 
 
+def ia_nombres(texts):
+    """Los nombres de persona que se repiten (apellido y nombre: tres caracteres), los mas usados primero."""
+    import jieba.posseg
+
+    tools()  # deja listo el diccionario de jieba
+    n = collections.Counter(p.word for t in texts for p in jieba.posseg.cut(t) if p.flag.startswith("nr") and len(p.word) == 3)
+    return [w for w, k in n.most_common() if k > 1 or w in traductor.CONFUNDE]
+
+
 def ia_traducir(kind, vid, i, lang):
     """Rehace con la IA lo que no tradujo una persona y lo va guardando.  Devuelve False si lo dejo por la mitad."""
     job, own = (kind, vid, i, lang), vid.startswith(YT_PREFIX)
@@ -1145,7 +1155,8 @@ def ia_traducir(kind, vid, i, lang):
     _ia_now.update(titulo=title or vid, falta=len(todo))
     try:
         if todo:
-            ia.traducir(texts, lang, title or "", help_en, todo, ready, done, go_on)
+            names = [] if any(help_en) else ia_nombres(texts)  # con subtitulos en ingles de una persona, los nombres salen de ahi
+            ia.traducir(texts, lang, title or "", help_en, todo, ready, done, go_on, names)
         whole = not cut
     except traductor.Pausa:
         pass

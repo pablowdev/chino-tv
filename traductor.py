@@ -321,15 +321,25 @@ class Traductor:
             raise
         return r.json()["choices"][0]["message"]["content"] or "" if r.ok else ""  # no le entro esta tanda: se pide de nuevo en partes
 
-    def _tanda(self, filas, destino, titulo, antes):
+    def _nombres(self, palabras, destino, titulo):
+        """{nombre chino: como escribirlo}, para que cada persona se llame siempre igual. Van en un solo pedido, asi todos salen en el
+        mismo estilo; lo que no es un nombre (童子军, "boy scouts") se descarta o queda bien traducido igual."""
+        if self._modelo != "grande" or not palabras:  # con el chico no esta probado
+            return {}
+        palabras = palabras[:60]
+        r = separar(self._pedir(armar([(z, "") for z in palabras], destino, titulo), 60 + 20 * len(palabras)), len(palabras))
+        return {z: CONFUNDE.get(z, t.rstrip(".")) for z, t in zip(palabras, r) if z in CONFUNDE or es_nombre(t)}
+
+    def _tanda(self, filas, destino, titulo, antes, nombres):
         """filas: [(texto, ingles o "")]; antes: [(texto, traduccion o "")]. Devuelve las traducciones; "" donde no sirvio."""
-        r = self._pedir(armar(filas, destino, titulo, antes), 60 + sum(12 + 4 * len(z) for z, _ in filas))
+        r = self._pedir(armar(filas, destino, titulo, antes, nombres), 60 + sum(12 + 4 * len(z) for z, _ in filas))
         return [revisar(z, t) for (z, _), t in zip(filas, separar(r, len(filas)))]
 
-    def traducir(self, textos, destino, titulo="", ingles=None, cuales=None, ya=None, hecho=lambda i, t: None, seguir=lambda: True):
+    def traducir(self, textos, destino, titulo="", ingles=None, cuales=None, ya=None, hecho=lambda i, t: None, seguir=lambda: True, nombres=()):
         """Traduce los renglones `cuales` (todos si no se dice) y avisa cada uno con hecho(posicion, traduccion), desde el principio
         hacia el final. ingles: lo mismo dicho en ingles por una persona, donde haya: ayuda a entender. ya: {posicion: traduccion} de
-        los que no hace falta traducir, para el contexto. Lo que no salga bien no se avisa. Devuelve cuantos tradujo."""
+        los que no hace falta traducir, para el contexto. nombres: los de persona que se repiten. Lo que no salga bien no se avisa.
+        Devuelve cuantos tradujo."""
         cuales = [i for i in (range(len(textos)) if cuales is None else cuales) if textos[i].strip()]
         listos = dict(ya or {})
         tandas = [cuales[k:k + TANDA] for k in range(0, len(cuales), TANDA)]
@@ -338,7 +348,7 @@ class Traductor:
             """Una tanda; lo que falte se pide de nuevo en tandas mas chicas."""
             antes = [(textos[j], listos.get(j, "")) for j in range(max(0, idx[0] - ANTES), idx[0]) if textos[j].strip()]
             faltan = []
-            for i, t in zip(idx, self._tanda([(textos[i], (ingles[i] if ingles else "") or "") for i in idx], destino, titulo, antes)):
+            for i, t in zip(idx, self._tanda([(textos[i], (ingles[i] if ingles else "") or "") for i in idx], destino, titulo, antes, fijos)):
                 if t:
                     listos[i] = t
                     hecho(i, t)
@@ -356,14 +366,27 @@ class Traductor:
                 pasar(idx, TANDA)
 
         self.abrir()
+        fijos = self._nombres(list(nombres), destino, titulo)
         with ThreadPoolExecutor(A_LA_VEZ) as p:
             list(p.map(tramo, [tandas[k:k + TRAMO] for k in range(0, len(tandas), TRAMO)]))
         return sum(i in listos for i in cuales)
 
 
-def armar(filas, destino, titulo="", antes=()):
+CONFUNDE = {"蒋中正": "Chiang Kai-shek"}  # es su otro nombre: la IA escribia el de su hijo
+
+
+def es_nombre(t):
+    """"Eddie Peng" si, "bisabuelo" no."""
+    return 2 <= len(t.split()) <= 4 and all(w[0].isupper() for w in t.split())
+
+
+def armar(filas, destino, titulo="", antes=(), nombres=None):
     """El pedido, en chino porque asi lo entrenaron. Los numeros son para saber cual es cual a la vuelta."""
-    partes = ["【背景信息】", "视频字幕" + (f"，标题：{titulo}" if titulo else "")]
+    partes = ["【背景信息】"]
+    fijos = [f"{z} = {t}" for z, t in (nombres or {}).items() if any(z in f or z[1:] in f for f, _ in filas)]  # tambien sin el apellido
+    if fijos:
+        partes.append("人名写法（只在确实是人名时使用，前后保持一致）：" + "；".join(fijos))
+    partes.append("视频字幕" + (f"，标题：{titulo}" if titulo else ""))
     if antes:
         partes += ["前文及译文："] + [f"{z} → {t}" if t else z for z, t in antes]
     if any(e for _, e in filas):
