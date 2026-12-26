@@ -15,7 +15,8 @@ from tkinter import filedialog, messagebox, scrolledtext, ttk
 
 import subtitulos_helper
 
-DEFAULT_OUTPUT_DIR = str(Path.home() / "Videos" / "Chino TV")
+# Quien ya tenia videos en Videos\Chino TV, el nombre anterior de la app, los sigue teniendo ahi (igual que server.py)
+DEFAULT_OUTPUT_DIR = str(next((d for d in [Path.home() / "Videos" / "Chino TV"] if d.is_dir()), Path.home() / "Videos" / "Zimu Subtitler"))
 
 QUALITY_OPTIONS = {
     "Full HD 1080p (MP4 - Recomendado)": [

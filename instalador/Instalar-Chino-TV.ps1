@@ -1,4 +1,4 @@
-﻿# Instalador automatico de Chino TV para Windows 10/11
+﻿# Instalador automatico de Zimu Subtitler para Windows 10/11
 # Instala herramientas faltantes (Python 3.13, yt-dlp, FFmpeg, Deno, cloudflared),
 # crea el entorno virtual, baja los modelos locales de traduccion Argos (zh->en, en->es)
 # y crea los accesos directos en el Escritorio y el Menu Inicio.
@@ -25,7 +25,7 @@ function Emit-Step([int]$Pct, [string]$Msg) {
 }
 
 Write-Output "======================================================"
-Write-Output "  Chino TV - Instalador para Windows"
+Write-Output "  Zimu Subtitler - Instalador para Windows"
 Write-Output "======================================================"
 Write-Output "Carpeta del programa: $RootDir"
 
@@ -126,12 +126,12 @@ if ((Get-Command "cloudflared" -ErrorAction SilentlyContinue) -or (Test-Path $Cf
 
 $PythonExe = Find-PythonExe
 if (-not $PythonExe) {
-    Write-Output "[!] Cerrá y volvé a abrir el instalador de Chino TV para finalizar la configuración."
+    Write-Output "[!] Cerrá y volvé a abrir el instalador de Zimu Subtitler para finalizar la configuración."
     exit 1
 }
 
 # Crear entorno virtual e instalar dependencias Python
-Emit-Step 68 "Instalando Chino TV (puede tardar unos minutos la primera vez)..."
+Emit-Step 68 "Instalando Zimu Subtitler (puede tardar unos minutos la primera vez)..."
 $VenvDir = Join-Path $RootDir "venv"
 $VenvPy = Join-Path $VenvDir "Scripts\python.exe"
 if (-not (Test-Path $VenvPy)) {
@@ -219,7 +219,7 @@ function Create-ChinoShortcut([string]$LnkPath) {
             $Sc.Arguments = ""
         }
         $Sc.WorkingDirectory = $RootDir
-        $Sc.Description = "Chino TV - Panel de Control"
+        $Sc.Description = "Zimu Subtitler - Panel de Control"
         if (Test-Path $IconPath) {
             $Sc.IconLocation = "$IconPath,0"
         }
@@ -231,16 +231,19 @@ function Create-ChinoShortcut([string]$LnkPath) {
 }
 
 $Desktop = [Environment]::GetFolderPath("Desktop")
-Create-ChinoShortcut (Join-Path $Desktop "Chino TV.lnk")
+Create-ChinoShortcut (Join-Path $Desktop "Zimu Subtitler.lnk")
 
 $StartMenu = [Environment]::GetFolderPath("Programs")
+foreach ($Dir in @($Desktop, $StartMenu)) {  # hasta la 2.12.1 se llamaba Chino TV
+    if ($Dir) { Remove-Item (Join-Path $Dir "Chino TV.lnk") -ErrorAction SilentlyContinue }
+}
 if ($StartMenu -and (Test-Path $StartMenu)) {
-    Create-ChinoShortcut (Join-Path $StartMenu "Chino TV.lnk")
+    Create-ChinoShortcut (Join-Path $StartMenu "Zimu Subtitler.lnk")
 }
 
-Emit-Step 100 "¡Chino TV ya está listo!"
+Emit-Step 100 "¡Zimu Subtitler ya está listo!"
 Write-Output "======================================================"
-Write-Output "  ¡Listo! Chino TV quedó instalado."
+Write-Output "  ¡Listo! Zimu Subtitler quedó instalado."
 Write-Output "======================================================"
 
 if (-not $NoLaunch) {

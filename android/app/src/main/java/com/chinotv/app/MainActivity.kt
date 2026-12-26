@@ -34,7 +34,7 @@ import kotlinx.coroutines.cancel
 import org.json.JSONObject
 
 /**
- * Actividad principal de Chino TV para Android.
+ * Actividad principal de Zimu Subtitler para Android.
  * Aloja la interfaz web en origen HTTPS seguro via WebViewAssetLoader,
  * recibe enlaces compartidos desde YouTube (ACTION_SEND), escanea QR de la PC
  * y coordina el extractor de subtitulos, ML Kit Translate y la sincronizacion con PC.

@@ -11,7 +11,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Puente JavaScript <-> Kotlin (window.ChinoAndroid) para la interfaz de Chino TV Android.
+ * Puente JavaScript <-> Kotlin (window.ChinoAndroid) para la interfaz de Zimu Subtitler Android.
  */
 class ChinoBridge(
     private val activity: MainActivity,

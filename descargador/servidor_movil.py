@@ -37,7 +37,7 @@ def _default_cookie_mode() -> str:
     return "Firefox (sesión del navegador)"
 
 QUICK_FOLDERS = [
-    ("Chino TV (Default)", core.DEFAULT_OUTPUT_DIR),
+    ("Zimu Subtitler (Default)", core.DEFAULT_OUTPUT_DIR),
     ("Videos", str(USER_HOME / "Videos")),
     ("Descargas", str(USER_HOME / "Downloads")),
 ]
@@ -1264,11 +1264,11 @@ def main() -> None:
     server = ThreadingHTTPServer((HOST, PORT), RequestHandler)
 
     print("=" * 62)
-    print("  Descargador de YouTube HD -> PC (Servicio local Chino TV)")
+    print("  Descargador de YouTube HD -> PC (Servicio local Zimu Subtitler)")
     print("=" * 62)
     print(f"  Escuchando solo en esta PC: http://{HOST}:{PORT}")
     print(f"  Carpeta por defecto: {core.DEFAULT_OUTPUT_DIR}")
-    print("  Usalo desde Chino TV Web (/app/) en tu PC o celular.")
+    print("  Usalo desde Zimu Subtitler Web (/app/) en tu PC o celular.")
     if HOST == "0.0.0.0":
         for iface, ip in get_local_ips():
             print(f"    - [{iface}]  http://{ip}:{PORT}")

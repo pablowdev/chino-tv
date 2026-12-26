@@ -6,7 +6,7 @@
     name="ChinoTV.Setup"
     type="win32"
   />
-  <description>Chino TV Installer</description>
+  <description>Zimu Subtitler Installer</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>

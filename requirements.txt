@@ -1,4 +1,4 @@
-# Dependencias Python para Chino TV (PC, Web, Stremio y Descargador HD)
+# Dependencias Python para Zimu Subtitler (PC, Web, Stremio y Descargador HD)
 requests>=2.31.0
 jieba>=0.42.1
 pypinyin>=0.51.0

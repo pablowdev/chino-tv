@@ -1,5 +1,6 @@
 package com.chinotv.app
 
+import android.util.Base64
 import okhttp3.Dns
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -84,12 +85,12 @@ class SmartDns : Dns {
             }
         }
 
-        throw UnknownHostException("No pude encontrar tu PC en la red ($hostname). Verificá que Chino TV esté abierto en tu PC.")
+        throw UnknownHostException("No pude encontrar tu PC en la red ($hostname). Verificá que Zimu Subtitler esté abierto en tu PC.")
     }
 }
 
 /**
- * Cliente HTTP para sincronizar Chino TV Android con la app de PC (en dos vias)
+ * Cliente HTTP para sincronizar Zimu Subtitler Android con la app de PC (en dos vias)
  * mediante emparejamiento directo por QR (token automatico, sin claves manuales).
  */
 class PcSyncManager(private val store: LocalVideoStore) {
@@ -164,7 +165,7 @@ class PcSyncManager(private val store: LocalVideoStore) {
                 throw PcAuthException(
                     parsed.optString(
                         "error",
-                        "Volvé a escanear el código QR desde Chino TV en tu PC."
+                        "Volvé a escanear el código QR desde Zimu Subtitler en tu PC."
                     )
                 )
             }
@@ -182,7 +183,7 @@ class PcSyncManager(private val store: LocalVideoStore) {
     fun pairWithQr(rawQr: String, autoSync: Boolean): JSONObject {
         val (base, token) = LocalVideoStore.parsePairingQr(rawQr)
         if (base.isEmpty()) {
-            throw RuntimeException("El código QR escaneado no corresponde a Chino TV.")
+            throw RuntimeException("El código QR escaneado no corresponde a Zimu Subtitler.")
         }
         store.setPcUrl(base)
         store.setPcToken(token)
@@ -302,6 +303,19 @@ class PcSyncManager(private val store: LocalVideoStore) {
     fun sendToAnki(vid: String): JSONObject =
         executeJson("POST", "/api/web/video/$vid/anki", JSONObject())
 
+    /** La foto que guarda la PC (Bilibili, tu carpeta) va con la copia: sin conexion no hay de donde pedirla. */
+    private fun offlineThumb(raw: String, vid: String): String {
+        if (!raw.startsWith("/")) return raw.ifEmpty { "https://i.ytimg.com/vi/$vid/hqdefault.jpg" }
+        return try {
+            httpClient.newCall(buildReq(raw).get().build()).execute().use { resp ->
+                val bytes = if (resp.isSuccessful) resp.body?.bytes() else null
+                if (bytes == null || bytes.isEmpty()) "" else "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+            }
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
     fun downloadPcVideoOffline(vid: String, onProgress: (Int) -> Unit): JSONObject {
         require(LocalVideoStore.isValidId(vid)) { "ID invalido" }
         onProgress(2)
@@ -378,7 +392,8 @@ class PcSyncManager(private val store: LocalVideoStore) {
             put("titulo", videoMeta.optString("titulo", vid))
             put("canal", videoMeta.optString("canal", ""))
             put("duracion", videoMeta.optInt("duracion", 0))
-            put("thumb_url", "https://i.ytimg.com/vi/$vid/hqdefault.jpg")
+            put("thumb_url", offlineThumb(videoMeta.optString("thumb_url", ""), vid))
+            put("url", videoMeta.optString("url", ""))
             put("source", "pc_offline")
             put("origen_chino", videoMeta.optString("origen_chino", "PC"))
             put("synced_to_pc", true)

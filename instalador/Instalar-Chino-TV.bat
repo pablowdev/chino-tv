@@ -1,5 +1,5 @@
 @echo off
-title Instalador de Chino TV
+title Instalador de Zimu Subtitler
 chcp 65001 >nul
 setlocal
 set "SCRIPT_DIR=%~dp0"

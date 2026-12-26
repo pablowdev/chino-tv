@@ -1,5 +1,5 @@
 """
-El traductor con inteligencia artificial de Chino TV.
+El traductor con inteligencia artificial de Zimu Subtitler.
 
 Traduce los subtitulos en la propia PC: es gratis, no pide cuenta y el texto no sale a internet. Este archivo se ocupa de:
   - elegir el modelo que puede correr en esta PC y bajarlo solo, una vez (si se corta, sigue donde quedo);
@@ -126,7 +126,7 @@ def con_bateria():
 
 
 def _atar(proc):
-    """Que el motor se cierre si se cierra Chino TV, aunque sea de golpe: suelto dejaria ocupada la placa de video."""
+    """Que el motor se cierre si se cierra Zimu Subtitler, aunque sea de golpe: suelto dejaria ocupada la placa de video."""
     class Basico(ctypes.Structure):
         _fields_ = [("a", ctypes.c_int64), ("b", ctypes.c_int64), ("limites", ctypes.c_uint32), ("c", ctypes.c_size_t), ("d", ctypes.c_size_t),
                     ("e", ctypes.c_uint32), ("f", ctypes.c_size_t), ("g", ctypes.c_uint32), ("h", ctypes.c_uint32)]
@@ -332,8 +332,10 @@ class Traductor:
 
     def _tanda(self, filas, destino, titulo, antes, nombres):
         """filas: [(texto, ingles o "")]; antes: [(texto, traduccion o "")]. Devuelve las traducciones; "" donde no sirvio."""
-        r = self._pedir(armar(filas, destino, titulo, antes, nombres), 60 + sum(12 + 4 * len(z) for z, _ in filas))
-        return [revisar(z, t) for (z, _), t in zip(filas, separar(r, len(filas)))]
+        r = separar(self._pedir(armar(filas, destino, titulo, antes, nombres), 60 + sum(12 + 4 * len(z) for z, _ in filas)), len(filas))
+        if len(filas) > 1 and not r[-1]:  # contesto uno menos: junto dos ("Not" / "yet.") y los que siguen tienen la frase del de al lado
+            return [""] * len(filas)
+        return [revisar(z, t) for (z, _), t in zip(filas, r)]
 
     def traducir(self, textos, destino, titulo="", ingles=None, cuales=None, ya=None, hecho=lambda i, t: None, seguir=lambda: True, nombres=()):
         """Traduce los renglones `cuales` (todos si no se dice) y avisa cada uno con hecho(posicion, traduccion), desde el principio

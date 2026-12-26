@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b0f17">
-  <title>Chino TV · Aprender mandarín mirando videos</title>
+  <title>Zimu Subtitler · Aprender mandarín mirando videos</title>
   <link rel="manifest" href="/youtube/app.webmanifest">
   <link rel="icon" href="/youtube/icono-192.png" type="image/png">
-  <link rel="stylesheet" href="/app/styles.css?v=17">
+  <link rel="stylesheet" href="/app/styles.css?v=19">
 </head>
 <body>
   <!-- ==================== PANTALLA DE ACCESO CON CLAVE ==================== -->
@@ -20,7 +20,7 @@
     </div>
     <div class="login-card">
       <div class="login-logo">中</div>
-      <h1>Chino TV</h1>
+      <h1>Zimu Subtitler</h1>
       <p class="muted small" id="loginPwdDesc" data-i18n="loginDesc">Ingresá tu clave personal para acceder a tu biblioteca.</p>
       <form id="loginForm" class="login-form">
         <div class="login-input-wrap">
@@ -33,7 +33,7 @@
         <div id="loginError" class="login-error" style="display:none;"></div>
         <button type="submit" class="btn btn-primary btn-block" id="loginSubmitBtn" data-i18n="loginBtn">Entrar</button>
       </form>
-      <p class="muted small" style="margin:14px 0 0;" data-i18n="loginQrHint">Para entrar desde el celular, escaneá el código QR que muestra la ventana de Chino TV en tu PC.</p>
+      <p class="muted small" style="margin:14px 0 0;" data-i18n="loginQrHint">Para entrar desde el celular, escaneá el código QR que muestra la ventana de Zimu Subtitler en tu PC.</p>
     </div>
   </section>
 
@@ -42,7 +42,7 @@
       <button type="button" class="brand" id="brandBtn" data-i18n-title="brandTitle">
         <span class="brand-mark">中</span>
         <span class="brand-text">
-          <strong>Chino TV</strong>
+          <strong>Zimu Subtitler</strong>
           <small id="brandTagline">中文 · Pinyin · Español</small>
         </span>
       </button>
@@ -66,7 +66,7 @@
         <div class="hero-head">
           <div>
             <h1 data-i18n="heroTitle">Tu biblioteca de chino</h1>
-            <p class="muted" data-i18n="heroDesc">Pegá un enlace de YouTube para bajarlo con los 3 subtítulos, o mirá tus videos acá mismo y en Stremio.</p>
+            <p class="muted" data-i18n="heroDesc">Pegá un enlace de YouTube o Bilibili para bajarlo con los 3 subtítulos, o mirá tus videos acá mismo y en Stremio.</p>
           </div>
           <div class="tone-legend" aria-label="Tone colors">
             <span class="t1" data-i18n="tone1">1º</span>
@@ -79,7 +79,7 @@
 
         <form id="addForm" class="add-form">
           <div class="add-input-wrap">
-            <input id="urlInput" type="url" data-i18n-placeholder="urlPlaceholder" placeholder="Pegá un enlace de YouTube acá..." autocomplete="off" spellcheck="false">
+            <input id="urlInput" type="url" data-i18n-placeholder="urlPlaceholder" placeholder="Pegá un enlace de YouTube o Bilibili acá..." autocomplete="off" spellcheck="false">
             <button type="button" class="btn btn-subtle btn-sm" id="pasteBtn" data-i18n="paste">Pegar</button>
           </div>
           <div class="add-controls">
@@ -376,15 +376,16 @@
       </div>
 
       <div class="stremio-hero-box">
-        <p class="small" style="margin:0 0 10px;" data-i18n="tvSimpleSteps">Abrí Stremio con tu cuenta iniciada (la misma de tu tele) y tocá el botón de abajo. Instala los 4 modos de subtítulos y tu fila «Chino TV» de una sola vez:</p>
+        <p class="small" style="margin:0 0 10px;" data-i18n="tvSimpleSteps">Abrí Stremio con tu cuenta iniciada (la misma de tu tele) y tocá el botón de abajo. Instala los 4 modos de subtítulos y tu fila «Zimu Subtitler» de una sola vez:</p>
         <div class="stremio-pills">
           <span class="stremio-pill" id="tvPillAll">中文 + Pinyin + Español</span>
           <span class="stremio-pill">中文 + Pinyin</span>
           <span class="stremio-pill" id="tvPillTrans">中文 + Español</span>
           <span class="stremio-pill">中文 solo</span>
-          <span class="stremio-pill" data-i18n="tvPillRow">🎬 Tu fila «Chino TV»</span>
+          <span class="stremio-pill" id="tvPillOnTime">Español a tiempo</span>
+          <span class="stremio-pill" data-i18n="tvPillRow">🎬 Tu fila «Zimu Subtitler»</span>
         </div>
-        <a id="stremioPrimaryBtn" class="btn btn-primary btn-block" href="#" target="_blank" rel="noopener" data-i18n="tvPrimaryBtn">📺 Instalar Chino TV en Stremio</a>
+        <a id="stremioPrimaryBtn" class="btn btn-primary btn-block" href="#" target="_blank" rel="noopener" data-i18n="tvPrimaryBtn">📺 Instalar Zimu Subtitler en Stremio</a>
         <p class="muted tiny" style="margin:10px 0 0; text-align:center;" id="tvOrderNote">En la tele, en Subtítulos, son cuatro renglones seguidos: «Chinotri» (los 3 juntos), «Chinopin» (chino y pinyin), «Chinoesp» (chino y español) y «Chino» (solo chino). En tus videos, Chinotri se pone solo: es el renglón «English».</p>
         <p class="tiny" id="stremioAddrNote" style="display:none; margin:8px 0 0; text-align:center; color:#e3b341;"></p>
       </div>
@@ -404,11 +405,21 @@
         <p class="muted tiny" id="iaStatus" style="margin:4px 0 0;"></p>
       </div>
 
+      <div class="tv-settings on-time">
+        <div class="row-between">
+          <span class="small" data-i18n="onTimeTitle">Películas y series con el subtítulo a tiempo</span>
+          <button type="button" class="btn btn-subtle btn-sm" id="rdBtn">Conectar RealDebrid</button>
+        </div>
+        <p class="muted tiny" id="onTimeHelp" style="margin:0;"></p>
+        <p class="tiny" id="rdStatus" role="status" style="margin:0;"></p>
+        <a class="btn btn-primary btn-block" id="rdLink" href="#" target="_blank" rel="noopener" style="display:none;"></a>
+      </div>
+
       <details class="modal-details">
         <summary data-i18n="tvLibSettings">Ajustes de tu biblioteca (carpeta y playlist automática)</summary>
         <div style="margin-top:12px;">
           <div class="section-mini-title" data-i18n="tvFolderTitle">Carpeta sincronizada en tu PC</div>
-          <p class="muted small" style="margin-top:4px;"><span data-i18n="tvFolderPrefix">Todo video que guardes en</span> <code id="localFolderCode"></code> <span data-i18n="tvFolderSuffix">aparece solo acá y en Chino TV de Stremio.</span></p>
+          <p class="muted small" style="margin-top:4px;"><span data-i18n="tvFolderPrefix">Todo video que guardes en</span> <code id="localFolderCode"></code> <span data-i18n="tvFolderSuffix">aparece solo acá y en Zimu Subtitler de Stremio.</span></p>
         </div>
         <div style="margin-top:14px;">
           <div class="section-mini-title" data-i18n="tvPlaylistTitle">Playlist de YouTube automática (opcional)</div>
@@ -423,7 +434,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="/app/offline.js?v=17"></script>
-  <script src="/app/app.js?v=17"></script>
+  <script src="/app/offline.js?v=19"></script>
+  <script src="/app/app.js?v=19"></script>
 </body>
 </html>

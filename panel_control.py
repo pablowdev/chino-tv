@@ -1,8 +1,8 @@
 """
-Chino TV — Panel de Control único para Windows.
+Zimu Subtitler — Panel de Control único para Windows.
 
 Centraliza todo en una ventana simple:
-- Estado en vivo de Chino TV (127.0.0.1:7010) y del descargador HD local (127.0.0.1:8766).
+- Estado en vivo de Zimu Subtitler (127.0.0.1:7010) y del descargador HD local (127.0.0.1:8766).
 - Configuración rápida: navegador para YouTube y carpeta de videos.
 - Código QR instantáneo para vincular el celular sin escribir claves ni botones extra.
 """
@@ -70,6 +70,7 @@ UPDATE_IDLE_S = 5 * 60  # con la ventana abierta, cuanto tiene que llevar la PC 
 FIXED_MAX_FAILURES = 3  # avisos fallidos a la direccion fija antes de ofrecer la del tunel, que cambia
 WM_CLOSE = 0x0010
 SW_RESTORE = 9
+OLD_NAME = "Chino TV"  # hasta la 2.12.1. Los identificadores siguen siendo los de siempre: si cambian, no se actualizan las apps ya instaladas
 APP_ID = "ChinoTV.ControlPanel.App"
 APP_NAMES_KEY = "Software\\Classes\\AppUserModelId\\"
 PANEL_MUTEX_NAME = "Local\\ChinoTV_ControlPanel_SingleInstance"
@@ -77,7 +78,7 @@ _MUTEX_HANDLE = None
 
 
 def set_app_user_model_id() -> None:
-    """Le dice a Windows que esto es Chino TV: ícono propio en la barra de tareas y nombre en las notificaciones."""
+    """Le dice a Windows que esto es Zimu Subtitler: ícono propio en la barra de tareas y nombre en las notificaciones."""
     try:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
         register_app_name(APP_ID)
@@ -90,17 +91,39 @@ def register_app_name(app_id: str) -> None:
     import winreg
 
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, APP_NAMES_KEY + app_id) as key:
-        winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "Chino TV")
+        winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "Zimu Subtitler")
         winreg.SetValueEx(key, "IconUri", 0, winreg.REG_SZ, str(HERE / "instalador" / "chino-tv.ico"))
 
 
+def adopt_new_name(uninstall_key: str = actualizador.REG_UNINSTALL, folders: list[Path] | None = None) -> bool:
+    """En una app instalada cuando se llamaba Chino TV, el nombre nuevo en sus accesos directos y en la lista de programas de Windows."""
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, uninstall_key, 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as key:
+            if Path(winreg.QueryValueEx(key, "InstallLocation")[0]) != HERE or winreg.QueryValueEx(key, "DisplayName")[0] != OLD_NAME:
+                return False
+            if folders is None:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as shell:
+                    folders = [Path(os.path.expandvars(winreg.QueryValueEx(shell, n)[0])) for n in ("Desktop", "Programs")]
+            for folder in folders:
+                old, new = folder / f"{OLD_NAME}.lnk", folder / "Zimu Subtitler.lnk"
+                if old.is_file() and not new.exists():
+                    old.rename(new)
+            for value in ("DisplayName", "Publisher"):
+                winreg.SetValueEx(key, value, 0, winreg.REG_SZ, "Zimu Subtitler")
+            return True
+    except OSError:
+        return False
+
+
 def find_existing_panel_hwnds() -> list[int]:
-    """Busca ventanas abiertas del Panel de Control de Chino TV ('Chino TV' o 'Chino TV — Panel de Control')."""
+    """Busca ventanas abiertas del Panel de Control de Zimu Subtitler (tambien las de cuando se llamaba Chino TV)."""
     found: list[int] = []
     try:
         user32 = ctypes.windll.user32
         WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
-        titles = {"Chino TV", "Chino TV — Panel de Control"}
+        titles = {"Zimu Subtitler", OLD_NAME, f"{OLD_NAME} — Panel de Control"}
 
         def _cb(hwnd, _lparam):
             if not user32.IsWindowVisible(hwnd):
@@ -236,7 +259,8 @@ def write_config(conf: dict) -> None:
 
 def default_videos_folder() -> str:
     conf = read_config()
-    return conf.get("carpeta_videos") or str(Path.home() / "Videos" / "Chino TV")
+    old, new = (Path.home() / "Videos" / n for n in (OLD_NAME, "Zimu Subtitler"))  # igual que carpeta_por_defecto() de server.py
+    return conf.get("carpeta_videos") or str(old if old.is_dir() else new)
 
 
 def probe_http_json(url: str, timeout: float = 0.6) -> dict | None:
@@ -249,9 +273,31 @@ def probe_http_json(url: str, timeout: float = 0.6) -> dict | None:
     return None
 
 
+def post_addon(path: str, body: dict | None = None, timeout: float = 25) -> dict:
+    """Un pedido al addon de esta PC. OSError o ValueError si no anda."""
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{ADDON_PORT}{path}",
+        data=json.dumps(body or {}).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def realdebrid_texts(rd: dict) -> tuple[str, str]:
+    """(lo que dice el boton, lo que se explica al lado) segun como este la conexion con RealDebrid."""
+    if rd.get("conectado"):
+        return "Desconectar RealDebrid", "✓ RealDebrid conectado."
+    if rd.get("codigo"):
+        return "Cancelar", f"Entrá con tu cuenta en la página que se abrió y aceptá. Código: {rd['codigo']}"
+    notes = {"vencido": "El código venció. Probá de nuevo.", "cortado": "RealDebrid se desconectó. Volvé a conectarlo."}
+    return "Conectar RealDebrid", notes.get(rd.get("aviso") or "", "Si usás RealDebrid, conectalo para que esta PC encuentre el video.")
+
+
 STREMIO_NOTES = {
-    "fija": "Esta dirección no cambia: se instala una sola vez. Si ya tenías otro «Chino TV» en Stremio, desinstalalo.",
-    "temporal": "Ojo: esta dirección cambia cada vez que se reinicia Chino TV. Si la tele deja de encontrar el addon, volvé a instalarlo desde acá.",
+    "fija": "Esta dirección no cambia: se instala una sola vez. Si ya tenías otro «Zimu Subtitler» en Stremio, desinstalalo.",
+    "temporal": "Ojo: esta dirección cambia cada vez que se reinicia Zimu Subtitler. Si la tele deja de encontrar el addon, volvé a instalarlo desde acá.",
     "esta_pc": "Este enlace sirve solo para Stremio en esta PC. Para la tele, primero tocá «Activar conexión celular» y volvé a abrir esta ventana.",
 }
 
@@ -354,7 +400,7 @@ def run_server_task(name: str) -> bool:
 
 
 def find_python_for_downloader() -> str:
-    """Usa el venv de Chino TV si existe (trae zhconv); si no, Python del sistema."""
+    """Usa el venv de Zimu Subtitler si existe (trae zhconv); si no, Python del sistema."""
     venv_py = HERE / "venv" / "Scripts" / "python.exe"
     if venv_py.is_file():
         return str(venv_py)
@@ -410,6 +456,8 @@ def draw_qr_on_canvas(canvas: tk.Canvas, url: str, pad: int = 12) -> None:
 
 
 class ChinoTVPanel:
+    renamed = False  # si recien ahora toma el nombre nuevo
+
     def __init__(
         self,
         root: tk.Tk,
@@ -418,7 +466,7 @@ class ChinoTVPanel:
         start_minimized: bool = False,
     ) -> None:
         self.root = root
-        self.root.title("Chino TV")
+        self.root.title("Zimu Subtitler")
         self.root.configure(bg=BG)
         apply_window_icon(self.root)
 
@@ -447,6 +495,7 @@ class ChinoTVPanel:
         self._update_busy: bool = False
         self._update_next: float = time.monotonic() + UPDATE_FIRST_S
         self._start_reported: bool = False
+        self.renamed = adopt_new_name()
         self.fixed_url: str = str(conf.get("direccion_fija") or "").rstrip("/")
         self.fixed_key: str = str(conf.get("clave_direccion_fija") or "")
         self.fixed_target: str | None = None  # el tunel al que lleva ahora la direccion fija
@@ -471,7 +520,7 @@ class ChinoTVPanel:
         icon_file = self._find_icon_path()
         self.tray = tray_helper.WindowsTrayIcon(
             icon_path=icon_file,
-            tooltip="Chino TV · Activo",
+            tooltip="Zimu Subtitler · Activo",
             on_open_panel=lambda: self.root.after(0, self._restore_from_tray),
             on_open_browser=lambda: self.root.after(0, self._open_local_web),
             on_toggle_awake=lambda: self.root.after(0, self._toggle_keep_awake),
@@ -502,7 +551,7 @@ class ChinoTVPanel:
         return None
 
     def _ensure_services_running(self) -> None:
-        """Arranca Chino TV y el descargador HD automáticamente si todavía no están andando."""
+        """Arranca Zimu Subtitler y el descargador HD automáticamente si todavía no están andando."""
         if not is_port_open(ADDON_PORT):
             self._start_addon_if_needed(silent=True)
         if not is_port_open(DL_PORT):
@@ -601,12 +650,12 @@ class ChinoTVPanel:
             font=("Microsoft YaHei", 13, "bold"), width=3, pady=3,
         )
         badge.pack(side=tk.LEFT, padx=(0, self._s(10)))
-        tk.Label(brand, text="Chino TV", bg=BG, fg=TEXT, font=("Segoe UI", 14, "bold")).pack(side=tk.LEFT)
+        tk.Label(brand, text="Zimu Subtitler", bg=BG, fg=TEXT, font=("Segoe UI", 14, "bold")).pack(side=tk.LEFT)
 
         pills = tk.Frame(wrap, bg=BG)
         pills.pack(fill=tk.X, pady=(0, self._s(14)))
 
-        self.pill_web = self._make_pill(pills, "● Chino TV: iniciando...")
+        self.pill_web = self._make_pill(pills, "● Zimu Subtitler: iniciando...")
         self.pill_dl = self._make_pill(pills, "● Descargador HD: revisando...")
         self.pill_tunnel = self._make_pill(pills, "● Celular: preparando...")
         self.pill_awake = self._make_pill(pills, "🌙 Suspensión normal")
@@ -679,7 +728,7 @@ class ChinoTVPanel:
 
         tk.Checkbutton(
             power_box,
-            text="Iniciar Chino TV al encender la PC (en segundo plano)",
+            text="Iniciar Zimu Subtitler al encender la PC (en segundo plano)",
             variable=self.autostart_var,
             command=self._toggle_autostart,
             bg=CARD_2, fg=TEXT, selectcolor=BG, activebackground=CARD_2, activeforeground=TEXT,
@@ -691,10 +740,10 @@ class ChinoTVPanel:
         svc_row.pack(fill=tk.X, pady=(self._s(2), self._s(8)))
         self.dl_btn = self._btn(svc_row, "Prender descargador HD", self._toggle_downloader, bg=CARD_2)
         self.dl_btn.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, self._s(6)))
-        self.web_btn = self._btn(svc_row, "Iniciar Chino TV", self._start_addon_if_needed, bg=CARD_2)
+        self.web_btn = self._btn(svc_row, "Iniciar Zimu Subtitler", self._start_addon_if_needed, bg=CARD_2)
         self.web_btn.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
-        self._btn(left, "Abrir Chino TV en esta PC", self._open_local_web, bg=ACCENT, fg="#ffffff", bold=True, pady=7).pack(
+        self._btn(left, "Abrir Zimu Subtitler en esta PC", self._open_local_web, bg=ACCENT, fg="#ffffff", bold=True, pady=7).pack(
             fill=tk.X, pady=(self._s(4), self._s(6))
         )
         self._btn(left, "📺 Conectar Stremio en la TV", self._open_stremio_dialog, bg=CARD_2, pady=6).pack(fill=tk.X)
@@ -741,7 +790,7 @@ class ChinoTVPanel:
 
         tk.Label(
             right,
-            text="Escaneá el QR desde la app de Android o la cámara del celular.\nAl cerrar esta ventana, Chino TV sigue activo en el ícono 中 junto al reloj.",
+            text="Escaneá el QR desde la app de Android o la cámara del celular.\nAl cerrar esta ventana, Zimu Subtitler sigue activo en el ícono 中 junto al reloj.",
             bg=CARD, fg=MUTED, font=("Segoe UI", 8), wraplength=self._s(340), justify="center",
         ).pack(side=tk.BOTTOM, pady=(self._s(6), 0))
 
@@ -812,7 +861,7 @@ class ChinoTVPanel:
         write_config(conf)
 
     def _choose_folder(self) -> None:
-        chosen = filedialog.askdirectory(title="Elegir carpeta de videos de Chino TV", initialdir=self.folder_var.get())
+        chosen = filedialog.askdirectory(title="Elegir carpeta de videos de Zimu Subtitler", initialdir=self.folder_var.get())
         if chosen:
             norm = os.path.normpath(chosen)
             self.folder_var.set(norm)
@@ -845,7 +894,7 @@ class ChinoTVPanel:
 
     def _update_tray_tooltip(self) -> None:
         if hasattr(self, "tray") and self.tray:
-            tip = "Chino TV · PC despierta activa" if self.keep_awake.active else "Chino TV · Activo en segundo plano"
+            tip = "Zimu Subtitler · PC despierta activa" if self.keep_awake.active else "Zimu Subtitler · Activo en segundo plano"
             self.tray.update_tooltip(tip)
 
     def _toggle_keep_awake(self) -> None:
@@ -859,17 +908,10 @@ class ChinoTVPanel:
 
     def _save_translation(self, **change) -> None:
         """Pasa el ajuste al addon, que lo guarda y lo aplica enseguida."""
-        req = urllib.request.Request(
-            f"http://127.0.0.1:{ADDON_PORT}/api/web/settings",
-            data=json.dumps(change).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
         try:
-            with urllib.request.urlopen(req, timeout=5) as r:
-                self._show_translation(json.loads(r.read().decode("utf-8")))
+            self._show_translation(post_addon("/api/web/settings", change, timeout=5))
         except (OSError, ValueError):
-            messagebox.showwarning("Chino TV", "Chino TV está apagado: no pude guardar el cambio. Tocá «Iniciar Chino TV» y probá de nuevo.")
+            messagebox.showwarning("Zimu Subtitler", "Zimu Subtitler está apagado: no pude guardar el cambio. Tocá «Iniciar Zimu Subtitler» y probá de nuevo.")
 
     def _show_translation(self, info: dict) -> None:
         lang = info.get("idioma_traduccion") or info.get("idioma")
@@ -896,7 +938,7 @@ class ChinoTVPanel:
         if not self._tray_hint_shown and self.tray_ready:
             self._tray_hint_shown = True
             self.tray.show_balloon(
-                "Chino TV sigue activo",
+                "Zimu Subtitler sigue activo",
                 "Tu servidor sigue andando en segundo plano. Tocá el ícono 中 al lado del reloj para volver a abrirlo.",
             )
 
@@ -928,9 +970,9 @@ class ChinoTVPanel:
     def _start_addon_if_needed(self, silent: bool = False) -> None:
         if is_port_open(ADDON_PORT):
             if not silent:
-                messagebox.showinfo("Chino TV", "Chino TV ya está andando.")
+                messagebox.showinfo("Zimu Subtitler", "Zimu Subtitler ya está andando.")
             return
-        # Si a Chino TV lo mantiene andando una tarea de Windows, se le pide a ella. Abrir otra copia desde aca al prender
+        # Si a Zimu Subtitler lo mantiene andando una tarea de Windows, se le pide a ella. Abrir otra copia desde aca al prender
         # la PC, antes que la tarea, dejaba atendiendo a un servidor con otra clave y sin los videos.
         task = str(read_config().get("tarea_servidor") or "").strip()
         if task and run_server_task(task):
@@ -1001,7 +1043,7 @@ class ChinoTVPanel:
                 )
                 with urllib.request.urlopen(req, timeout=5) as r:
                     r.read()
-            else:  # Chino TV apagado: se cambia directo en su configuracion
+            else:  # Zimu Subtitler apagado: se cambia directo en su configuracion
                 web_app.renew_access_keys(str(DATOS))
         except (OSError, ValueError) as exc:
             messagebox.showerror("Cambiar código QR", f"No pude cambiar el código. Sigue sirviendo el anterior.\n\n{exc}", parent=self.root)
@@ -1018,7 +1060,7 @@ class ChinoTVPanel:
                 messagebox.showwarning(
                     "Componente faltante",
                     "Falta un componente necesario para el acceso desde el celular.\n\n"
-                    "Volvé a ejecutar el instalador de Chino TV para repararlo automáticamente.",
+                    "Volvé a ejecutar el instalador de Zimu Subtitler para repararlo automáticamente.",
                 )
             return
 
@@ -1160,7 +1202,7 @@ class ChinoTVPanel:
     def _active_base_url(self) -> tuple[str, str]:
         if self.tunnel_url:
             if not self.fixed_url or self.fixed_target == self.tunnel_url:
-                return self.fixed_url or self.tunnel_url, "Listo · escaneá el QR desde Chino TV en tu celular"
+                return self.fixed_url or self.tunnel_url, "Listo · escaneá el QR desde Zimu Subtitler en tu celular"
             if self._fixed_failures >= FIXED_MAX_FAILURES:
                 return self.tunnel_url, "Listo · por ahora este código sirve hasta que se reinicie la PC"
             return "", "Preparando código QR..."
@@ -1225,7 +1267,7 @@ class ChinoTVPanel:
         self._update_next = time.monotonic() + wait
         self.update_version = version
         if version:
-            self.version_lbl.configure(text=f"Versión {self.app_version} · la {version} se instala sola cuando no estés usando Chino TV")
+            self.version_lbl.configure(text=f"Versión {self.app_version} · la {version} se instala sola cuando no estés usando Zimu Subtitler")
             self.update_btn.configure(text="Actualizar ahora", state=tk.NORMAL)
             self.update_btn.pack(side=tk.LEFT, padx=(self._s(10), 0))
         else:
@@ -1242,11 +1284,11 @@ class ChinoTVPanel:
         return not any(w.winfo_viewable() for w in windows) or tray_helper.idle_seconds() >= UPDATE_IDLE_S
 
     def _install_update(self) -> None:
-        """Deja trabajando al que cambia los programas y se cierra: el vuelve a abrir Chino TV en unos segundos."""
+        """Deja trabajando al que cambia los programas y se cierra: el vuelve a abrir Zimu Subtitler en unos segundos."""
         if self._update_busy or self._quitting or not self.update_version:
             return
         self._update_busy = True
-        self.version_lbl.configure(text=f"Actualizando a la {self.update_version}: Chino TV se cierra y vuelve solo...")
+        self.version_lbl.configure(text=f"Actualizando a la {self.update_version}: Zimu Subtitler se cierra y vuelve solo...")
         self.update_btn.configure(state=tk.DISABLED)
         hidden = not self.root.winfo_viewable()
 
@@ -1262,7 +1304,8 @@ class ChinoTVPanel:
         """Si se acaba de actualizar, avisa que esta version anda: sin ese aviso se vuelve a la anterior."""
         self._start_reported = True
         if actualizador.report_started(self.update_work, self.app_version) and self.tray_ready:
-            self.tray.show_balloon("Chino TV se actualizó", f"Ya tenés la versión {self.app_version}.")
+            title = f"{OLD_NAME} ahora se llama Zimu Subtitler" if self.renamed else "Zimu Subtitler se actualizó"
+            self.tray.show_balloon(title, f"Ya tenés la versión {self.app_version}.")
 
     def _poll_status(self) -> None:
         addon_info = probe_http_json(f"http://127.0.0.1:{ADDON_PORT}/estado")
@@ -1270,11 +1313,11 @@ class ChinoTVPanel:
             self._report_started()
         if addon_info:
             self._show_translation(addon_info)
-            self.pill_web.configure(text="● Chino TV activo", fg="#7ee787")
-            self.web_btn.configure(text="Chino TV activo", state=tk.DISABLED)
+            self.pill_web.configure(text="● Zimu Subtitler activo", fg="#7ee787")
+            self.web_btn.configure(text="Zimu Subtitler activo", state=tk.DISABLED)
         else:
-            self.pill_web.configure(text="● Chino TV: apagado", fg=AMBER)
-            self.web_btn.configure(text="Iniciar Chino TV", state=tk.NORMAL)
+            self.pill_web.configure(text="● Zimu Subtitler: apagado", fg=AMBER)
+            self.web_btn.configure(text="Iniciar Zimu Subtitler", state=tk.NORMAL)
 
         dl_up = is_port_open(DL_PORT)
         if dl_up:
@@ -1325,7 +1368,7 @@ class ChinoTVPanel:
         box = tk.Frame(win, bg=BG, padx=self._s(18), pady=self._s(14))
         box.pack(fill=tk.BOTH, expand=True)
 
-        tk.Label(box, text="📺 Conectar Chino TV con Stremio", bg=BG, fg=TEXT, font=("Segoe UI", 12, "bold")).pack(pady=(0, self._s(6)))
+        tk.Label(box, text="📺 Conectar Zimu Subtitler con Stremio", bg=BG, fg=TEXT, font=("Segoe UI", 12, "bold")).pack(pady=(0, self._s(6)))
         tk.Label(
             box,
             text="Asegurate de tener tu sesión de Stremio iniciada y tocá «Instalar en Stremio» (o escaneá el QR). Instala los 4 modos de subtítulos y tu fila de videos de una sola vez.",
@@ -1354,9 +1397,66 @@ class ChinoTVPanel:
             text=STREMIO_NOTES[kind],
             bg=BG, fg=MUTED if kind == "fija" else AMBER, font=("Segoe UI", 8), wraplength=self._s(380), justify="center",
         ).pack(pady=(self._s(4), 0))
+        if "a_tiempo" in info:
+            self._add_on_time(win, box, info)
 
         win.update_idletasks()
         enable_dark_titlebar(win)
+
+    def _add_on_time(self, win: tk.Toplevel, box: tk.Frame, info: dict) -> None:
+        """Los subtitulos a tiempo de cualquier pelicula o serie, y la conexion con RealDebrid (se acepta en su pagina: aca no hay claves)."""
+        lang = "English" if info.get("idioma_traduccion") == "en" else "Español"
+        card = tk.Frame(box, bg=CARD, highlightbackground=BORDER, highlightthickness=1, padx=self._s(12), pady=self._s(10))
+        card.pack(fill=tk.X, pady=(self._s(12), 0))
+        tk.Label(card, text="Películas y series con el subtítulo a tiempo", bg=CARD, fg=TEXT, font=("Segoe UI", 10, "bold")).pack(anchor="w")
+        tk.Label(
+            card,
+            text=f"En la tele, entrá en Subtítulos > {lang} y elegí «Zimu Subtitler»: esta PC escucha un poco del video y acomoda el subtítulo.",
+            bg=CARD, fg=MUTED, font=("Segoe UI", 9), wraplength=self._s(356), justify="left",
+        ).pack(anchor="w", pady=(self._s(2), self._s(6)))
+        status = tk.StringVar()
+        now: dict = {}
+
+        def show(rd: dict) -> None:
+            if not win.winfo_exists():
+                return
+            now.clear()
+            now.update(rd)
+            label, text = realdebrid_texts(rd)
+            status.set(text)
+            button.configure(text=label, state=tk.NORMAL)
+            if rd.get("codigo"):
+                win.after(3000, lambda: in_background(lambda: (probe_http_json(f"http://127.0.0.1:{ADDON_PORT}/api/web/a-tiempo", timeout=4) or {}).get("realdebrid") or rd))
+
+        def in_background(ask) -> None:
+            def work() -> None:
+                try:
+                    rd = ask()
+                except (OSError, ValueError):
+                    rd = {**now, "codigo": None}
+                    self.root.after(0, lambda: messagebox.showwarning("Zimu Subtitler", "RealDebrid no contesta. Probá en un rato.", parent=win))
+                self.root.after(0, lambda: show(rd))
+
+            threading.Thread(target=work, daemon=True).start()
+
+        def toggle() -> None:
+            button.configure(state=tk.DISABLED)
+
+            def ask() -> dict:
+                on = now.get("conectado") or now.get("codigo")
+                rd = post_addon(f"/api/web/realdebrid/{'desconectar' if on else 'conectar'}")["realdebrid"]
+                if rd.get("enlace"):
+                    webbrowser.open(rd["enlace"])
+                return rd
+
+            in_background(ask)
+
+        button = self._btn(card, "", toggle, bg=CARD_2, pady=6)
+        button.pack(anchor="w")
+        tk.Label(
+            card, textvariable=status, bg=CARD, fg=MUTED, font=("Segoe UI", 9), wraplength=self._s(356), justify="left",
+        ).pack(anchor="w", pady=(self._s(6), 0))
+        show(info["a_tiempo"]["realdebrid"])
 
     def _quit_app(self) -> None:
         if self._quitting:

@@ -39,7 +39,7 @@ import kotlin.concurrent.thread
  *
  * Mira cual es la ultima version publicada, la baja por Wi-Fi y la instala cuando nadie la esta usando. Android solo acepta una
  * version nueva con la misma firma que la instalada: nadie mas puede mandar un programa por este camino.
- * Desde Android 12, si el usuario permitio una vez que Chino TV instale sus versiones, no se le pregunta nada. En los anteriores,
+ * Desde Android 12, si el usuario permitio una vez que Zimu Subtitler instale sus versiones, no se le pregunta nada. En los anteriores,
  * o sin ese permiso, la app muestra un aviso y Android pide confirmar.
  */
 object AppUpdater {
@@ -277,7 +277,7 @@ object AppUpdater {
     // ---- Instalar
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("chinotv_update", Context.MODE_PRIVATE)
 
-    /** El usuario ya permitio (una sola vez, en los ajustes de Android) que Chino TV instale sus versiones. */
+    /** El usuario ya permitio (una sola vez, en los ajustes de Android) que Zimu Subtitler instale sus versiones. */
     private fun allowed(ctx: Context) = Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ctx.packageManager.canRequestPackageInstalls()
 
     private fun canInstallAlone(ctx: Context) = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && allowed(ctx) &&

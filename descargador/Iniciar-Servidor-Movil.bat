@@ -1,5 +1,5 @@
 @echo off
-title Descargador YouTube - Servicio local Chino TV
+title Descargador YouTube - Servicio local Zimu Subtitler
 chcp 65001 >nul
 setlocal
 set "SCRIPT_DIR=%~dp0"

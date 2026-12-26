@@ -4,6 +4,7 @@ cookies*.txt
 .env
 *.key
 config.json
+realdebrid.json
 cache/
 anki/
 youtube/videos/

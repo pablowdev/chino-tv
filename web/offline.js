@@ -1,5 +1,5 @@
 /*
- * Chino TV — Motor sin conexion y de Mandarin en el navegador.
+ * Zimu Subtitler — Motor sin conexion y de Mandarin en el navegador.
  * Funciona 100% en Android, iOS y PC (con o sin servidor en la PC):
  * - Boveda IndexedDB para guardar videos de la PC sin conexion o videos propios del telefono.
  * - Motor local de chino simplificado (tradicional -> simplificado), pinyin con colores por tono,

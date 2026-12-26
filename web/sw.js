@@ -1,10 +1,10 @@
-/* Service Worker de Chino TV — permite abrir la app y ver tus videos guardados sin conexion. */
-const CACHE_NAME = "chinotv-shell-v2120";
+/* Service Worker de Zimu Subtitler — permite abrir la app y ver tus videos guardados sin conexion. */
+const CACHE_NAME = "chinotv-shell-v2140";
 const APP_SHELL = [
   "/app/",
-  "/app/styles.css?v=17",
-  "/app/offline.js?v=17",
-  "/app/app.js?v=17",
+  "/app/styles.css?v=19",
+  "/app/offline.js?v=19",
+  "/app/app.js?v=19",
   "/app/mandarin-dict.json",
   "/youtube/icono-192.png",
   "/youtube/icono-512.png",

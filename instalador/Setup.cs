@@ -1,4 +1,4 @@
-// Chino TV — Instalador grafico unico para Windows 10/11.
+// Zimu Subtitler — Instalador grafico unico para Windows 10/11.
 // Compila con el csc.exe incluido en Windows (.NET Framework 4.x, sintaxis C# 5).
 // Embebe ChinoTV.payload.zip como recurso y lo instala en %LOCALAPPDATA%\ChinoTV.
 
@@ -17,9 +17,9 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("Chino TV Installer")]
-[assembly: AssemblyProduct("Chino TV")]
-[assembly: AssemblyDescription("Instalador oficial de Chino TV para Windows")]
+[assembly: AssemblyTitle("Zimu Subtitler Installer")]
+[assembly: AssemblyProduct("Zimu Subtitler")]
+[assembly: AssemblyDescription("Instalador oficial de Zimu Subtitler para Windows")]
 // La version la pone armar_paquete.py al compilar: sale de server.py
 [assembly: AssemblyVersion("0.0.0.0")]
 [assembly: AssemblyFileVersion("0.0.0.0")]
@@ -85,7 +85,7 @@ namespace ChinoTVSetup
                         StringBuilder title = new StringBuilder(len + 1);
                         GetWindowTextW(hwnd, title, title.Capacity);
                         string t = title.ToString();
-                        if (t == "Chino TV" || t == "Chino TV — Panel de Control")
+                        if (t == "Zimu Subtitler" || t == "Chino TV" || t == "Chino TV — Panel de Control") // los dos ultimos: el nombre hasta la 2.12.1
                         {
                             StringBuilder cls = new StringBuilder(64);
                             GetClassNameW(hwnd, cls, cls.Capacity);
@@ -429,9 +429,9 @@ namespace ChinoTVSetup
                 {
                     if (key != null)
                     {
-                        key.SetValue("DisplayName", "Chino TV");
+                        key.SetValue("DisplayName", "Zimu Subtitler");
                         key.SetValue("DisplayVersion", AppVersion);
-                        key.SetValue("Publisher", "Chino TV");
+                        key.SetValue("Publisher", "Zimu Subtitler");
                         key.SetValue("InstallLocation", installDir);
                         if (File.Exists(iconPath))
                         {
@@ -483,10 +483,10 @@ namespace ChinoTVSetup
 
         public static void RunUninstallGui(bool isSpanish)
         {
-            string title = isSpanish ? "Desinstalar Chino TV" : "Uninstall Chino TV";
+            string title = isSpanish ? "Desinstalar Zimu Subtitler" : "Uninstall Zimu Subtitler";
             string prompt = isSpanish
-                ? "¿Querés desinstalar Chino TV de esta PC?\n\nTus videos descargados en Videos\\Chino TV NO se van a borrar."
-                : "Do you want to uninstall Chino TV from this PC?\n\nYour downloaded videos in Videos\\Chino TV will NOT be deleted.";
+                ? "¿Querés desinstalar Zimu Subtitler de esta PC?\n\nTus videos descargados NO se van a borrar."
+                : "Do you want to uninstall Zimu Subtitler from this PC?\n\nYour downloaded videos will NOT be deleted.";
 
             DialogResult ans = MessageBox.Show(prompt, title, MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (ans != DialogResult.Yes)
@@ -496,19 +496,18 @@ namespace ChinoTVSetup
 
             string installDir = DefaultInstallDir;
             NativeMethods.CloseRunningChinoTvPanels();
-            try
+            foreach (Environment.SpecialFolder place in new[] { Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.Programs })
             {
-                string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Chino TV.lnk");
-                if (File.Exists(desktopLnk)) File.Delete(desktopLnk);
+                foreach (string name in new[] { "Zimu Subtitler.lnk", "Chino TV.lnk" }) // el segundo: el nombre hasta la 2.12.1
+                {
+                    try
+                    {
+                        string lnk = Path.Combine(Environment.GetFolderPath(place), name);
+                        if (File.Exists(lnk)) File.Delete(lnk);
+                    }
+                    catch { }
+                }
             }
-            catch { }
-
-            try
-            {
-                string startMenuLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Chino TV.lnk");
-                if (File.Exists(startMenuLnk)) File.Delete(startMenuLnk);
-            }
-            catch { }
 
             try
             {
@@ -542,8 +541,8 @@ namespace ChinoTVSetup
             catch { }
 
             string doneMsg = isSpanish
-                ? "Chino TV fue desinstalado.\nTus videos en Videos\\Chino TV siguen intactos."
-                : "Chino TV has been uninstalled.\nYour videos in Videos\\Chino TV were kept intact.";
+                ? "Zimu Subtitler fue desinstalado.\nTus videos siguen intactos."
+                : "Zimu Subtitler has been uninstalled.\nYour videos were kept intact.";
             MessageBox.Show(doneMsg, title, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
     }
@@ -662,7 +661,7 @@ namespace ChinoTVSetup
 
         private void BuildUi()
         {
-            Text = "Chino TV";
+            Text = "Zimu Subtitler";
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
@@ -709,7 +708,7 @@ namespace ChinoTVSetup
             _lblTitle.Bounds = new Rectangle(94, 24, 340, 30);
             _lblTitle.Font = new Font("Segoe UI", 16.5f, FontStyle.Bold);
             _lblTitle.ForeColor = TextColor;
-            _lblTitle.Text = "Chino TV";
+            _lblTitle.Text = "Zimu Subtitler";
             Controls.Add(_lblTitle);
 
             _lblSubtitle = new Label();
@@ -874,48 +873,48 @@ namespace ChinoTVSetup
             _btnLang.Text = _isSpanish ? "EN" : "ES";
             if (_isSpanish)
             {
-                Text = "Instalador de Chino TV";
+                Text = "Instalador de Zimu Subtitler";
                 _lblSubtitle.Text = "中文 · Pinyin · Español / English   ·   v" + PayloadExtractor.AppVersion;
                 _lblBullet1.Text = "✓  Instalación automática en un clic.";
                 _lblBullet2.Text = "✓  Prepara el reproductor, los subtítulos triples y el acceso desde el celular.";
-                _lblBullet3.Text = "✓  Crea el ícono «Chino TV» en tu Escritorio y en el Menú Inicio.";
+                _lblBullet3.Text = "✓  Crea el ícono «Zimu Subtitler» en tu Escritorio y en el Menú Inicio.";
                 _lblUpdateHint.Text = _alreadyInstalled
-                    ? "Ya tenés Chino TV instalado: se actualizará manteniendo tus videos y ajustes."
+                    ? "Ya tenés Zimu Subtitler instalado: se actualizará manteniendo tus videos y ajustes."
                     : "Tus videos y tu configuración quedan siempre en tu propia PC.";
 
                 if (!_installing && !_finished)
                 {
                     _lblStatus.Text = "Listo para instalar (la primera vez tarda unos minutos).";
-                    _btnPrimary.Text = _alreadyInstalled ? "Actualizar Chino TV" : "Instalar Chino TV";
+                    _btnPrimary.Text = _alreadyInstalled ? "Actualizar Zimu Subtitler" : "Instalar Zimu Subtitler";
                     _btnSecondary.Text = "Cancelar";
                 }
                 else if (_finished)
                 {
-                    _lblStatus.Text = "¡Listo! Ya abrimos Chino TV en tu PC y en tu navegador.";
+                    _lblStatus.Text = "¡Listo! Ya abrimos Zimu Subtitler en tu PC y en tu navegador.";
                     _btnPrimary.Text = "Finalizar";
                     _btnSecondary.Visible = false;
                 }
             }
             else
             {
-                Text = "Chino TV Installer";
+                Text = "Zimu Subtitler Installer";
                 _lblSubtitle.Text = "中文 · Pinyin · English / Español   ·   v" + PayloadExtractor.AppVersion;
                 _lblBullet1.Text = "✓  Automatic one-click installation.";
                 _lblBullet2.Text = "✓  Sets up the player, triple subtitles, and phone access.";
-                _lblBullet3.Text = "✓  Adds the «Chino TV» icon to your Desktop and Start Menu.";
+                _lblBullet3.Text = "✓  Adds the «Zimu Subtitler» icon to your Desktop and Start Menu.";
                 _lblUpdateHint.Text = _alreadyInstalled
-                    ? "Chino TV is already installed: your videos and settings will be preserved."
+                    ? "Zimu Subtitler is already installed: your videos and settings will be preserved."
                     : "Your videos and settings always stay on your own PC.";
 
                 if (!_installing && !_finished)
                 {
                     _lblStatus.Text = "Ready to install (first setup takes a few minutes).";
-                    _btnPrimary.Text = _alreadyInstalled ? "Update Chino TV" : "Install Chino TV";
+                    _btnPrimary.Text = _alreadyInstalled ? "Update Zimu Subtitler" : "Install Zimu Subtitler";
                     _btnSecondary.Text = "Cancel";
                 }
                 else if (_finished)
                 {
-                    _lblStatus.Text = "All set! Chino TV is now open on your PC and in your browser.";
+                    _lblStatus.Text = "All set! Zimu Subtitler is now open on your PC and in your browser.";
                     _btnPrimary.Text = "Finish";
                     _btnSecondary.Visible = false;
                 }
@@ -955,7 +954,7 @@ namespace ChinoTVSetup
             _lblPercent.Text = "5%";
             _lblPercent.ForeColor = TextColor;
             _lblStatus.ForeColor = TextColor;
-            _baseStatusText = _isSpanish ? "Preparando archivos de Chino TV" : "Extracting Chino TV files";
+            _baseStatusText = _isSpanish ? "Preparando archivos de Zimu Subtitler" : "Extracting Zimu Subtitler files";
             _lblStatus.Text = _baseStatusText + "...";
             _btnToggleLog.Visible = true;
 
@@ -1005,8 +1004,8 @@ namespace ChinoTVSetup
                 _pipCount++;
                 int pct = Math.Min(79, 68 + (_pipCount / 2));
                 string msg = _isSpanish
-                    ? "Descargando componentes de Chino TV"
-                    : "Downloading Chino TV components";
+                    ? "Descargando componentes de Zimu Subtitler"
+                    : "Downloading Zimu Subtitler components";
                 SetStep(pct, msg);
             }
             else if (line.StartsWith("Building wheel", StringComparison.OrdinalIgnoreCase))
@@ -1037,10 +1036,10 @@ namespace ChinoTVSetup
             try
             {
                 NativeMethods.CloseRunningChinoTvPanels();
-                AppendLog("[1] Extracting Chino TV -> " + _installDir);
+                AppendLog("[1] Extracting Zimu Subtitler -> " + _installDir);
                 int extracted = PayloadExtractor.ExtractTo(_installDir);
                 AppendLog(string.Format("[OK] {0} files installed.", extracted));
-                SetStep(12, _isSpanish ? "Registrando Chino TV en Windows" : "Registering Chino TV in Windows");
+                SetStep(12, _isSpanish ? "Registrando Zimu Subtitler en Windows" : "Registering Zimu Subtitler in Windows");
 
                 PayloadExtractor.RegisterUninstaller(_installDir);
                 SetStep(16, _isSpanish ? "Verificando componentes" : "Checking components");
@@ -1138,7 +1137,7 @@ namespace ChinoTVSetup
 
             ApplyLanguage();
             // Al terminar la instalacion, abrir automaticamente el Panel (cerrando cualquier copia previa)
-            // y la interfaz de Chino TV en el navegador por defecto.
+            // y la interfaz de Zimu Subtitler en el navegador por defecto.
             LaunchChinoTv(true);
         }
 
@@ -1192,7 +1191,7 @@ namespace ChinoTVSetup
             }
             catch (Exception ex)
             {
-                MessageBox.Show(ex.Message, "Chino TV", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(ex.Message, "Zimu Subtitler", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
     }
@@ -1207,7 +1206,7 @@ namespace ChinoTVSetup
                 string cmd = args[0].Trim().ToLowerInvariant();
                 if (cmd == "--version" || cmd == "-v")
                 {
-                    Console.WriteLine("Chino TV Setup " + PayloadExtractor.AppVersion);
+                    Console.WriteLine("Zimu Subtitler Setup " + PayloadExtractor.AppVersion);
                     return 0;
                 }
                 if (cmd == "--extract-only" && args.Length >= 2)

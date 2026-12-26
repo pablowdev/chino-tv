@@ -1,5 +1,5 @@
 """
-Utilidades nativas de Windows (100% biblioteca estandar, sin paquetes extra) para Chino TV:
+Utilidades nativas de Windows (100% biblioteca estandar, sin paquetes extra) para Zimu Subtitler:
 - Icono en el area de notificaciones (system tray) al cerrar la ventana.
 - Inicio automatico con Windows (HKCU\\...\\Run con --minimized, sin permisos de administrador).
 - Modo 'Mantener PC despierta' (SetThreadExecutionState sin impedir que el monitor se apague).
@@ -158,7 +158,7 @@ class KeepAwakeController:
 
 # -------------------------------------------------------------------- mensajeria entre instancias
 def signal_existing_tray_instance(quit_app: bool = False, window_class: str = TRAY_WINDOW_CLASS) -> bool:
-    """Busca una instancia viva de Chino TV (incluso oculta en el tray) y le pide restaurar o salir."""
+    """Busca una instancia viva de Zimu Subtitler (incluso oculta en el tray) y le pide restaurar o salir."""
     if not IS_WINDOWS:
         return False
     try:
@@ -392,8 +392,8 @@ class WindowsTrayIcon:
             return
         try:
             awake_flags = MF_STRING | (MF_CHECKED if self.is_awake_fn() else 0)
-            user32.AppendMenuW(menu, MF_STRING, CMD_OPEN_PANEL, "Abrir panel de Chino TV")
-            user32.AppendMenuW(menu, MF_STRING, CMD_OPEN_BROWSER, "Abrir Chino TV en el navegador")
+            user32.AppendMenuW(menu, MF_STRING, CMD_OPEN_PANEL, "Abrir panel de Zimu Subtitler")
+            user32.AppendMenuW(menu, MF_STRING, CMD_OPEN_BROWSER, "Abrir Zimu Subtitler en el navegador")
             user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
             user32.AppendMenuW(menu, awake_flags, CMD_TOGGLE_AWAKE, "Mantener PC despierta")
             user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
@@ -507,7 +507,7 @@ class WindowsTrayIcon:
         hwnd = user32.CreateWindowExW(
             0,
             self.window_class,
-            "Chino TV Tray",
+            "Zimu Subtitler Tray",
             0,
             0,
             0,

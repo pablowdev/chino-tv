@@ -1,5 +1,5 @@
 """
-Actualizacion automatica de Chino TV en Windows.
+Actualizacion automatica de Zimu Subtitler en Windows.
 
 La ventana mira cada tanto cual es la ultima version publicada, la baja y comprueba que sea autentica. Cuando nadie la esta
 usando se cierra y deja trabajando una copia de este archivo, que cambia los programas y la vuelve a abrir. Si la version
@@ -77,7 +77,7 @@ def read_manifest(raw: bytes) -> dict:
     envelope = json.loads(raw)
     data = envelope["datos"].encode("utf-8")
     if not signature_ok(data, base64.b64decode(envelope["firma"])):
-        raise ValueError("la firma de la version publicada no es la de Chino TV")
+        raise ValueError("la firma de la version publicada no es la de Zimu Subtitler")
     return json.loads(data)
 
 
@@ -267,7 +267,7 @@ def launch(folder: Path, work: Path, minimized: bool) -> bool:
     except OSError as exc:
         note(work, f"no pude empezar: {exc}")
         return False
-    for _ in range(100):  # recien cuando se sabe que arranco: si no, se cerraria Chino TV y nadie lo volveria a abrir
+    for _ in range(100):  # recien cuando se sabe que arranco: si no, se cerraria Zimu Subtitler y nadie lo volveria a abrir
         if started.is_file():
             return True
         if proc.poll() is not None:
@@ -348,7 +348,7 @@ def _set_windows_version(folder: Path, version: str) -> None:
 
 
 def apply(folder: Path, work: Path, pid: int, minimized: bool) -> bool:
-    """Lo que hace el ayudante con la ventana ya cerrada. Pase lo que pase, al final Chino TV queda abierto."""
+    """Lo que hace el ayudante con la ventana ya cerrada. Pase lo que pase, al final Zimu Subtitler queda abierto."""
     version = ready_version(folder, work)
     if not version:
         return False

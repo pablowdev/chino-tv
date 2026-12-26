@@ -1,5 +1,5 @@
 """
-Chino TV Web: aplicacion web unificada (biblioteca, reproductor con 3 subtitulos,
+Zimu Subtitler Web: aplicacion web unificada (biblioteca, reproductor con 3 subtitulos,
 desglose de palabras HSK, descargas MP4/SRT y tarjetas/mazos .apkg para Anki).
 
 Se engancha a server.py con un punto minimo (server.py#web).
@@ -41,6 +41,7 @@ FONT_TAG_RE = re.compile(r'<font\s+color="([^"]+)">(.*?)</font>', re.I | re.S)
 DOWNLOADER_PORTS = (8766,)  # el 8765 no: es de AnkiConnect, y ahi escuchaba el descargador viejo, abierto a toda la red
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 SESSION_COOKIE = "chinotv_session"
+BILIBILI = re.compile(r"\b(?:bilibili\.com|b23\.tv|bili2233\.cn)/", re.I)
 SESSION_REMEMBER_SEC = 30 * 24 * 3600
 SESSION_SHORT_SEC = 12 * 3600
 PUBLIC_PATHS = {
@@ -340,7 +341,7 @@ def _host_name(value):
 
 def is_foreign_page(handler):
     """True si el pedido lo hizo OTRA pagina web abierta en el navegador. El panel, la tele y la app de Android no
-    mandan estos encabezados, y Chino TV en el navegador es la misma pagina."""
+    mandan estos encabezados, y Zimu Subtitler en el navegador es la misma pagina."""
     hdrs = handler.headers
     site = (hdrs.get("Sec-Fetch-Site") or "").strip().lower()
     if site:
@@ -390,6 +391,14 @@ def _session_cookie_from(handler):
 def is_cloudflare_request(handler):
     """True si el pedido entro por internet: por el tunel o por la direccion fija, que tambien termina en el tunel."""
     return bool(handler.headers.get("CF-Connecting-IP") or handler.headers.get("CF-Ray"))
+
+
+def de_donde_mira(handler):
+    """La direccion de internet del que mira en Stremio ("" si es esta misma PC). Por la direccion fija, Cloudflare pone la suya en
+    CF-Connecting-IP: la del que mira la manda aparte nube/worker.js."""
+    if not is_remote_request(handler):
+        return ""
+    return handler.headers.get("X-Zimu-Desde") or handler.headers.get("CF-Connecting-IP") or "?"
 
 
 def is_tailscale_request(handler):
@@ -468,10 +477,10 @@ def prepare_and_authorize(handler, srv, path):
             return _reject(handler, 401, error="Token inválido")
         handler._token_auth = True
 
-    # Stremio si puede pedir el addon desde su pagina; la biblioteca, los ajustes y la clave son solo de Chino TV
+    # Stremio si puede pedir el addon desde su pagina; la biblioteca, los ajustes y la clave son solo de Zimu Subtitler
     if (path.startswith("/api/web/") or handler.command == "POST") and is_foreign_page(handler):
         if not (handler._token_auth or _token_matches(_header_token_from(handler), seg)):
-            return _reject(handler, 403, error="Otra página web no puede usar Chino TV.")
+            return _reject(handler, 403, error="Otra página web no puede usar Zimu Subtitler.")
 
     if not security_active(srv):
         return path
@@ -485,7 +494,7 @@ def prepare_and_authorize(handler, srv, path):
     if ok:
         return path
 
-    msg = "El código QR cambió. Volvé a escanearlo desde Chino TV en tu PC." if _header_token_from(handler) else "Requiere clave personal"
+    msg = "El código QR cambió. Volvé a escanearlo desde Zimu Subtitler en tu PC." if _header_token_from(handler) else "Requiere clave personal"
     return _reject(handler, 401, error=msg, auth_required=True, con_clave=bool(seg.get("clave_hash")))
 
 
@@ -579,7 +588,7 @@ def _anki_done_ids(srv):
 
 
 # Stremio para Android (tele incluida) escribe el nombre del addon en todos los subtítulos y no mira `label`: dentro de un mismo
-# idioma los 4 modos dicen «Chino TV» y no se sabe cuál es cuál (v2.11.1, el usuario lo rechazó). El único texto propio de cada
+# idioma los 4 modos dicen «Zimu Subtitler» y no se sabe cuál es cuál (v2.11.1, el usuario lo rechazó). El único texto propio de cada
 # uno es el «idioma»: si no conoce el código, lo muestra con la primera letra en mayúscula. Por eso va un código por modo, y los
 # 4 empiezan igual para salir seguidos: con nombres sueltos (v2.8.6) quedaban desparramados entre los demás idiomas.
 # Cada uno tiene que ser una sola palabra de 5 a 8 letras, sin tilde, ñ ni números: con espacios o guiones se vería mejor, pero
@@ -598,9 +607,12 @@ STREMIO_ANDROID_HELP = {
 }
 
 
+STREMIO_ON_TIME = {"es": "Español a tiempo", "en": "English on time"}  # en Android dice "Zimu Subtitler", adentro de Español o English
+
+
 STREMIO_NOTES = {
-    "temporal": "Ojo: esta dirección cambia cada vez que se reinicia Chino TV en tu PC. Si la tele deja de encontrar el addon, volvé a instalarlo desde acá.",
-    "esta_pc": "Este enlace sirve solo para Stremio en esta PC. Para la tele, usá «Conectar Stremio en la TV» en la ventana de Chino TV.",
+    "temporal": "Ojo: esta dirección cambia cada vez que se reinicia Zimu Subtitler en tu PC. Si la tele deja de encontrar el addon, volvé a instalarlo desde acá.",
+    "esta_pc": "Este enlace sirve solo para Stremio en esta PC. Para la tele, usá «Conectar Stremio en la TV» en la ventana de Zimu Subtitler.",
 }
 
 
@@ -624,8 +636,8 @@ def _stremio_addons(srv, base, is_remote=False):
         "key": "allinone",
         "primary": True,
         "direccion": direccion,
-        "name": "Chino TV",
-        "description": "Los 4 modos de subtítulos y tu fila «Chino TV» con tus videos.",
+        "name": "Zimu Subtitler",
+        "description": "Los 4 modos de subtítulos y tu fila «Zimu Subtitler» con tus videos.",
         "manifest": allinone_man,
         "install_url": install(allinone_man),
     }]
@@ -639,7 +651,7 @@ def _stremio_install_page(srv, base, is_remote=False):
     return f"""<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0b0f17">
-<title>Conectar Chino TV con Stremio</title>
+<title>Conectar Zimu Subtitler con Stremio</title>
 <style>
 body{{margin:0;background:#0b0f17;color:#f3f6fc;font-family:system-ui,-apple-system,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:20px;box-sizing:border-box}}
 .card{{width:100%;max-width:500px;background:#121824;border:1px solid #243045;border-radius:16px;padding:24px}}
@@ -653,30 +665,30 @@ p{{color:#93a1b8;line-height:1.5;font-size:.94rem;margin:8px 0 14px}}
 .btn:hover{{background:#f0555a}}
 .note{{font-size:.82rem;color:#93a1b8;margin-top:12px;text-align:center}}
 </style></head><body><div class="card">
-<div class="brand"><div class="mark">中</div><h1>Conectar Chino TV con Stremio</h1></div>
+<div class="brand"><div class="mark">中</div><h1>Conectar Zimu Subtitler con Stremio</h1></div>
 <p>Asegurate de tener tu sesión de Stremio iniciada (la misma de tu tele) y tocá el botón de abajo. Instala todo junto de una sola vez:</p>
 <div class="tags">
   <span class="tag">中文 + Pinyin + {lengua}</span>
   <span class="tag">中文 + Pinyin</span>
   <span class="tag">中文 + {lengua}</span>
   <span class="tag">中文 solo</span>
-  <span class="tag">🎬 Tu fila «Chino TV»</span>
+  <span class="tag">🎬 Tu fila «Zimu Subtitler»</span>
 </div>
-<a class="btn" href="{html.escape(primary["install_url"])}">📺 Instalar Chino TV en Stremio</a>
+<a class="btn" href="{html.escape(primary["install_url"])}">📺 Instalar Zimu Subtitler en Stremio</a>
 <p class="note">En la tele, en Subtítulos, son cuatro renglones seguidos: {STREMIO_ANDROID_HELP[srv.idioma()]}. En tus videos, Chinotri se pone solo: es el renglón «English».</p>
 {aviso}
 </div></body></html>"""
 
 
 def _handle_stremio_allinone(handler, srv, path):
-    """Addon unificado /stremio/*: subtítulos + catálogo/streams de Chino TV de una sola vez."""
+    """Addon unificado /stremio/*: subtítulos + catálogo/streams de Zimu Subtitler de una sola vez."""
     if path == "/stremio/manifest.json":
         base = handler.base()
         handler.send_json({
             "id": "org.chinotv.addon",
             "version": srv.VERSION,
-            "name": "Chino TV",
-            "description": "Los 4 modos de subtítulos (中文+Pinyin+Español, 中文+Pinyin, 中文+Español, 中文 solo) y tus videos de Chino TV.",
+            "name": "Zimu Subtitler",
+            "description": "Los 4 modos de subtítulos (中文+Pinyin+Español, 中文+Pinyin, 中文+Español, 中文 solo) y tus videos de Zimu Subtitler.",
             "logo": f"{base}/youtube/icono-192.png",
             "resources": [
                 "catalog",
@@ -685,7 +697,7 @@ def _handle_stremio_allinone(handler, srv, path):
                 {"name": "subtitles", "types": ["movie", "series"], "idPrefixes": ["tt"]},
             ],
             "types": ["movie", "series"],
-            "catalogs": [{"type": "movie", "id": "youtube-chino", "name": "Chino TV"}],
+            "catalogs": [{"type": "movie", "id": "youtube-chino", "name": "Zimu Subtitler"}],
         })
         return True
     if re.fullmatch(r"/stremio/catalog/movie/youtube-chino(?:/[^/]*)?\.json", path):
@@ -694,23 +706,36 @@ def _handle_stremio_allinone(handler, srv, path):
     if re.fullmatch(r"/stremio/(meta|stream)/movie/[^/]+\.json", path):
         handler.youtube_get("/youtube" + path[len("/stremio"):])
         return True
-    m = re.fullmatch(r"/stremio/subtitles/(movie|series)/([^/]+?)(?:/[^/]*)?\.json", path)
+    m = re.fullmatch(r"/stremio/arreglo/([0-9a-f]{20})\.srt", path)
+    if m:
+        texto = srv.arreglos.pedir(m.group(1), de_donde_mira(handler))
+        handler.send(404 if texto is None else 200, texto or "", "application/x-subrip; charset=utf-8")
+        return True
+    m = re.fullmatch(r"/stremio/subtitles/(movie|series)/([^/]+?)(?:/([^/]*))?\.json", path)
     if m:
         kind, vid = m.group(1), urllib.parse.unquote(m.group(2))
+        subs, clave = [], ""
+        android = not handler.headers.get("Origin")
+        if vid.startswith("tt") and not vid.startswith(srv.YT_PREFIX):  # el que va a tiempo con el video, sea chino o no
+            clave = srv.arreglos.anotar(kind, vid, m.group(3), de_donde_mira(handler))
+            subs.append({
+                "id": STREMIO_ON_TIME[srv.idioma()],
+                "url": f"{handler.base()}/stremio/arreglo/{clave}.srt?v={srv.VERSION}",
+                "lang": "eng" if srv.idioma() == "en" else "spa",
+                "label": STREMIO_ON_TIME[srv.idioma()],
+            })
         i = srv.best_index(kind, vid)
-        subs = []
         if i is not None:
             srv.prewarm(kind, vid)
             qvid = urllib.parse.quote(vid)
             # Van siempre los 4: el usuario quiere un solo addon con todas las opciones. Stremio en la PC y en la web manda
             # Origin y muestra `label`; la app de Android no lo manda y del subtítulo solo muestra el código de idioma.
-            android = not handler.headers.get("Origin")
             srv.log("Stremio pide subtítulos desde", "Android" if android else "PC o web", "-", (handler.headers.get("User-Agent") or "sin nombre")[:80])
             for key in ("completo", "pinyin", "espanol", "hanzi"):
                 name = srv.mode_name(key)
                 subs.append({
                     "id": name,
-                    "url": f"{handler.base()}/{key}/srt/{kind}/{qvid}/{i}.srt?{srv.srt_query(key)}",
+                    "url": f"{handler.base()}/{key}/srt/{kind}/{qvid}/{i}.srt?{srv.srt_query(key)}" + (f"&a={clave}" if clave else ""),
                     "lang": STREMIO_ANDROID_LANGS[srv.idioma()][key] if android else srv.LANG,
                     "label": name,
                 })
@@ -721,10 +746,6 @@ def _handle_stremio_allinone(handler, srv, path):
         handler.send_json({"subtitles": subs, "cacheMaxAge": 600})
         return True
     return False
-
-
-def from_youtube(e):
-    return not (e.get("local") and e.get("origen") == "carpeta")
 
 
 def _serialize_video(srv, e, anki_done, anki_pend):
@@ -743,8 +764,10 @@ def _serialize_video(srv, e, anki_done, anki_pend):
         "duracion": int(e.get("duracion") or 0),
         "estado": estado,
         "estado_texto": srv.YT_STATES.get(estado, estado),
+        "progreso": srv._avance.get(vid, 0) if estado == "descargando" else 0,
         "error": srv.yt_error_text(e) if estado == "error" else "",
         "origen": e.get("origen") or "",
+        "url": srv.yt_url(e),
         "origen_chino": e.get("origen_chino") or "",
         "local": bool(e.get("local")),
         "agregado": e.get("agregado") or "",
@@ -755,7 +778,7 @@ def _serialize_video(srv, e, anki_done, anki_pend):
         "video_url": f"/youtube/video/{vid}{ext}" if vp else "",
         "tamano": int(e.get("tamano") or (os.path.getsize(vp) if vp and os.path.exists(vp) else 0)),
         "calidad": int(e.get("calidad") or 0),
-        "mejorable": bool(vp and estado == "listo" and 0 < int(e.get("calidad") or 0) < 720 and from_youtube(e)),
+        "mejorable": bool(vp and estado == "listo" and 0 < int(e.get("calidad") or 0) < 720 and srv.en_youtube(e)),
         "lineas_es": e.get("lineas_es") or {},
         "anki_estado": "hecho" if full_id in anki_done else ("pendiente" if full_id in anki_pend else ""),
     }
@@ -770,7 +793,10 @@ def overview_data(srv, base, is_remote=False):
         reverse=True,
     )
     conf = srv.cfg()
-    folder_display = r"Videos\Chino TV" if is_remote else srv.local_folder()
+    folder_display = srv.local_folder()
+    if is_remote:  # desde afuera, sin la ruta completa de la PC
+        parent, name = os.path.split(folder_display.rstrip("\\/"))
+        folder_display = f"Videos\\{name}" if os.path.basename(parent) == "Videos" else name
     return {
         "version": srv.VERSION,
         "base_url": base,
@@ -782,6 +808,7 @@ def overview_data(srv, base, is_remote=False):
         "stremio_addons": _stremio_addons(srv, base, is_remote),
         "idioma_traduccion": srv.idioma(),
         "ia": srv.ia_estado(),
+        "a_tiempo": srv.arreglos.estado(),
         "downloader": downloader_status(),
         "videos": [_serialize_video(srv, e, anki_done, anki_pend) for e in vids],
     }
@@ -1021,7 +1048,7 @@ def build_apkg_bytes(deck_name, words, lang="es"):
     ]
     model = {
         "id": mid,
-        "name": "Chino TV",
+        "name": "Zimu Subtitler",
         "type": 0,
         "mod": now_sec,
         "usn": -1,
@@ -1056,7 +1083,7 @@ def build_apkg_bytes(deck_name, words, lang="es"):
         str(did): {
             "id": did, "mod": now_sec, "name": deck_name, "usn": -1, "lrnToday": [0, 0], "revToday": [0, 0],
             "newToday": [0, 0], "timeToday": [0, 0], "collapsed": False, "browserCollapsed": False,
-            "desc": "Tarjetas generadas por Chino TV", "dyn": 0, "conf": 1, "extendNew": 0, "extendRev": 0,
+            "desc": "Tarjetas generadas por Zimu Subtitler", "dyn": 0, "conf": 1, "extendNew": 0, "extendRev": 0,
         },
     }
     dconf = {
@@ -1309,6 +1336,9 @@ def handle_get(handler, srv, path):
         handler.send_json({"ok": True, "token": seg["token_stremio"], "tele": seg["clave_tele"]})
         return True
 
+    if path == "/api/web/a-tiempo":
+        handler.send_json(srv.arreglos.estado())
+        return True
     if path == "/api/web/overview":
         handler.send_json(overview_data(srv, handler.base(), is_remote=is_remote_request(handler)))
         return True
@@ -1415,7 +1445,7 @@ def handle_get(handler, srv, path):
             handler.send(404, '{"error":"No hay tarjetas HSK disponibles para este video"}')
             return True
         titulo = vocab["titulo"]
-        deck_name = f"Chino TV::{safe_filename(titulo, fallback=vid, max_len=55)}"
+        deck_name = f"Zimu Subtitler::{safe_filename(titulo, fallback=vid, max_len=55)}"
         apkg = build_apkg_bytes(deck_name, vocab["palabras"], lang=lang)
         fname = f"{safe_filename(titulo, fallback=vid, max_len=60)} - HSK ({lang.upper()}).apkg"
         _send_download(handler, apkg, fname, "application/octet-stream")
@@ -1521,7 +1551,14 @@ def handle_post(handler, srv, path):
     if path == "/api/web/add":
         raw_url = str(body.get("url") or "").strip()
         if not raw_url:
-            handler.send(400, '{"error":"Pegá primero un enlace de YouTube."}')
+            handler.send(400, '{"error":"Pegá primero un enlace de YouTube o de Bilibili."}')
+            return True
+        if BILIBILI.search(raw_url):  # lo baja el propio addon: no hace falta cuenta
+            ids, added = srv.agregar_enlaces(raw_url)
+            if ids:
+                handler.send_json({"ok": True, "via": "addon", "added": added, "total_ids": len(ids)})
+            else:
+                handler.send(400, '{"error":"Ese enlace de Bilibili no es de un video. Abrí el video y copiá su enlace."}')
             return True
         m_url = re.search(r"https?://\S+", raw_url)
         clean_url = m_url.group(0) if m_url else raw_url
@@ -1554,7 +1591,7 @@ def handle_post(handler, srv, path):
 
         # Respaldo: cola normal del addon (sin cookies)
         if not ids:
-            handler.send(400, '{"error":"No reconocí un enlace válido de YouTube."}')
+            handler.send(400, '{"error":"No reconocí un enlace válido de YouTube o de Bilibili."}')
             return True
         added = [v for v in ids if srv.yt_add(v, origen="web")]
         handler.send_json({
@@ -1568,7 +1605,7 @@ def handle_post(handler, srv, path):
 
     if path == "/api/web/improve":  # bajar de nuevo, en 1080p, un video que quedo en baja calidad
         e = srv.yt_db().get(str(body.get("id") or "")) or {}
-        if not e or e.get("borrado") or not from_youtube(e):
+        if not e or e.get("borrado") or not srv.en_youtube(e):
             handler.send(404, '{"error":"Ese video no está en YouTube."}')
             return True
         # sin subtitulos: quedan los que ya tiene. El video nuevo reemplaza al anterior recien cuando termino de bajar
@@ -1577,7 +1614,7 @@ def handle_post(handler, srv, path):
             "quality": "Full HD 1080p (MP4 - Recomendado)", "sub_es": False, "sub_en": False, "sub_zh": False, "sub_auto": False,
         })
         if res is None:
-            handler.send(409, '{"error":"El descargador HD está apagado. Prendelo desde Chino TV en tu PC."}')
+            handler.send(409, '{"error":"El descargador HD está apagado. Prendelo desde Zimu Subtitler en tu PC."}')
         elif 200 <= res[0] < 300:
             handler.send_json({"ok": True, "job": res[1].get("job")})
         else:
@@ -1698,6 +1735,16 @@ def handle_post(handler, srv, path):
         handler.send_json({"ok": True, "idioma_traduccion": srv.idioma(), "ia": srv.ia_estado()})
         return True
 
+    if path in ("/api/web/realdebrid/conectar", "/api/web/realdebrid/desconectar"):
+        try:
+            estado = getattr(srv.arreglos.rd, path.rsplit("/", 1)[1])()
+        except (OSError, ValueError, KeyError) as e:
+            srv.log("RealDebrid:", type(e).__name__)
+            handler.send(502, '{"error":"RealDebrid no contesta. Probá en un rato."}')
+            return True
+        handler.send_json({"ok": True, "realdebrid": estado})
+        return True
+
     if path == "/api/web/playlist":
         url = str(body.get("playlist") or "").strip()
         if url and not re.search(r"[?&]list=[A-Za-z0-9_-]+", url):
@@ -1730,11 +1777,12 @@ def handle_post(handler, srv, path):
 
 
 def handle_share(handler, srv, query):
-    """Atiende /youtube/compartir (Android Compartir -> Chino TV): delega al descargador local si esta abierto."""
+    """Atiende /youtube/compartir (Android Compartir -> Zimu Subtitler): delega al descargador local si esta abierto."""
     text = " ".join((query.get(k) or [""])[0] for k in ("url", "text", "title")).strip()
     m_url = re.search(r"https?://\S+", text)
-    ids = srv.yt_parse_ids(text)
-    if (m_url or ids) and downloader_base_url():
+    bili = BILIBILI.search(text)
+    ids = [] if bili else srv.yt_parse_ids(text)
+    if (m_url or ids) and not bili and downloader_base_url():
         url = m_url.group(0) if m_url else f"https://www.youtube.com/watch?v={ids[0]}"
         res = downloader_post("/api/download", {
             "url": url,
@@ -1748,10 +1796,10 @@ def handle_share(handler, srv, query):
         })
         if res is not None and 200 <= res[0] < 300:
             return handler.redirect("/youtube/?ok=" + urllib.parse.quote("Descargando en tu PC en HD con los 3 subtítulos."))
-    added = [v for v in ids if srv.yt_add(v, origen="compartido")]
+    ids, added = srv.agregar_enlaces(text, "compartido")
     msg = (
         "Agregado. Va a aparecer acá y en Stremio." if added else
         "Ese video ya estaba en la lista." if ids else
-        "No encontré un enlace de YouTube en lo que compartiste."
+        "No encontré un video de YouTube ni de Bilibili en lo que compartiste."
     )
     return handler.redirect("/youtube/?ok=" + urllib.parse.quote(msg))

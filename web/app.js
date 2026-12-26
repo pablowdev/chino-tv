@@ -3,7 +3,7 @@
 
   const I18N = {
     es: {
-      docTitle: "Chino TV · Aprender mandarín mirando videos",
+      docTitle: "Zimu Subtitler · Aprender mandarín mirando videos",
       brandTitle: "Volver al inicio",
       taglineEs: "中文 · Pinyin · Español",
       taglineEn: "中文 · Pinyin · English",
@@ -13,12 +13,12 @@
       dlReadyTitle: "El descargador local está conectado: los enlaces de YouTube bajan en HD con tus subtítulos.",
       dlAddonOnly: "● Modo básico",
       dlAddonOnlyShort: "● Básico",
-      dlAddonOnlyTitle: "El descargador HD está apagado. Prendelo desde Chino TV en tu PC.",
+      dlAddonOnlyTitle: "El descargador HD está apagado. Prendelo desde Zimu Subtitler en tu PC.",
       offline: "Sin conexión",
       heroTitle: "Tu biblioteca de chino",
-      heroDesc: "Pegá un enlace de YouTube para bajarlo con los 3 subtítulos, o mirá tus videos acá mismo y en Stremio.",
+      heroDesc: "Pegá un enlace de YouTube o Bilibili para bajarlo con los 3 subtítulos, o mirá tus videos acá mismo y en Stremio.",
       tone1: "1º", tone2: "2º", tone3: "3º", tone4: "4º", tone5: "neutro",
-      urlPlaceholder: "Pegá un enlace de YouTube acá...",
+      urlPlaceholder: "Pegá un enlace de YouTube o Bilibili acá...",
       paste: "Pegar",
       q1080: "1080p HD (Recomendado)",
       q720: "720p (más liviano)",
@@ -45,7 +45,7 @@
       filterReady: "Listos",
       filterWorking: "En proceso",
       searchPlaceholder: "Buscar por título o canal...",
-      emptyNoVideos: "Todavía no hay videos. Pegá un enlace de YouTube arriba para empezar.",
+      emptyNoVideos: "Todavía no hay videos. Pegá un enlace de YouTube o Bilibili arriba para empezar.",
       emptyNoMatch: "No encontré videos con ese filtro.",
       statusReady: "✓ Listo",
       statusError: "Error",
@@ -132,21 +132,33 @@
       upToHsk6: "Hasta HSK 6 (todas)",
       dlApkgBtn: "⬇ Descargar mazo Anki (.apkg)",
       tvModalTitle: "📺 Conectar con Stremio (TV)",
-      tvSimpleSteps: "Abrí Stremio con tu cuenta iniciada (la misma de tu tele) y tocá el botón de abajo. Instala los 4 modos de subtítulos y tu fila «Chino TV» de una sola vez:",
-      tvPillRow: "🎬 Tu fila «Chino TV»",
-      tvPrimaryBtn: "📺 Instalar Chino TV en Stremio",
+      tvSimpleSteps: "Abrí Stremio con tu cuenta iniciada (la misma de tu tele) y tocá el botón de abajo. Instala los 4 modos de subtítulos y tu fila «Zimu Subtitler» de una sola vez:",
+      tvPillRow: "🎬 Tu fila «Zimu Subtitler»",
+      tvPrimaryBtn: "📺 Instalar Zimu Subtitler en Stremio",
       tvOrderNote: "En la tele, en Subtítulos, son cuatro renglones seguidos: «Chinotri» (los 3 juntos), «Chinopin» (chino y pinyin), {x} y «Chino» (solo chino). En tus videos, Chinotri se pone solo: es el renglón «English».",
       tvOrderEs: "«Chinoesp» (chino y español)",
       tvOrderEn: "«Chinoeng» (chino e inglés)",
       tvLangLabel: "Traducción en la tele y en Anki",
       tvLangSaved: "Listo. En la tele, salí del video y volvé a entrar.",
       iaLabel: "Traducir con inteligencia artificial en la PC",
-      tvAddrTemp: "Ojo: esta dirección cambia cada vez que se reinicia Chino TV en tu PC. Si la tele deja de encontrar el addon, volvé a instalarlo desde acá.",
-      tvAddrLocal: "Este enlace sirve solo para Stremio en esta PC. Para la tele, usá «Conectar Stremio en la TV» en la ventana de Chino TV.",
+      onTimeTitle: "Películas y series con el subtítulo a tiempo",
+      onTimeEs: "En la tele, entrá en Subtítulos > Español y elegí «Zimu Subtitler»: tu PC escucha un poco del video y acomoda el subtítulo. Si no hay en español, lo traduce.",
+      onTimeEn: "En la tele, entrá en Subtítulos > English y elegí «Zimu Subtitler»: tu PC escucha un poco del video y acomoda el subtítulo. Si no hay en inglés, lo traduce.",
+      rdConnect: "Conectar RealDebrid",
+      rdDisconnect: "Desconectar RealDebrid",
+      rdCancel: "Cancelar",
+      rdOff: "Si usás RealDebrid, conectalo para que tu PC encuentre el video.",
+      rdWaiting: "Entrá con tu cuenta de RealDebrid y aceptá:",
+      rdOpen: "Abrir RealDebrid (código {x})",
+      rdOn: "✓ RealDebrid conectado.",
+      rdExpired: "El código venció. Probá de nuevo.",
+      rdCut: "RealDebrid se desconectó. Volvé a conectarlo.",
+      tvAddrTemp: "Ojo: esta dirección cambia cada vez que se reinicia Zimu Subtitler en tu PC. Si la tele deja de encontrar el addon, volvé a instalarlo desde acá.",
+      tvAddrLocal: "Este enlace sirve solo para Stremio en esta PC. Para la tele, usá «Conectar Stremio en la TV» en la ventana de Zimu Subtitler.",
       tvLibSettings: "Ajustes de tu biblioteca (carpeta y playlist automática)",
       tvFolderTitle: "Carpeta sincronizada en tu PC",
       tvFolderPrefix: "Todo video que guardes en",
-      tvFolderSuffix: "aparece solo acá y en Chino TV de Stremio.",
+      tvFolderSuffix: "aparece solo acá y en Zimu Subtitler de Stremio.",
       tvPlaylistTitle: "Playlist de YouTube automática (opcional)",
       playlistPlaceholder: "Enlace de tu playlist pública u oculta",
       saveBtn: "Guardar",
@@ -154,18 +166,18 @@
       installBtn: "Instalar",
       pastedToast: "Enlace pegado",
       pasteManualToast: "Mantené presionado y tocá Pegar",
-      pasteFirstToast: "Pegá un enlace de YouTube primero",
+      pasteFirstToast: "Pegá un enlace de YouTube o Bilibili primero",
       dlStartedToast: "¡Descarga iniciada en tu PC!",
       improveBtn: "⬆ Bajar en HD",
       improveTip: "Este video está en {q}p y se ve borroso. Lo baja de nuevo en hasta 1080p y conserva los subtítulos.",
       dlRobot: "YouTube pide confirmar que no sos un robot",
-      dlRobotHelp: "YouTube no dejó bajar el video. Bajalo en 1080p con el programa que uses y guardalo en la carpeta Videos\\Chino TV de tu PC: reemplaza solo al que tenías y conserva los subtítulos.",
+      dlRobotHelp: (folder) => `YouTube no dejó bajar el video. Bajalo en 1080p con el programa que uses y guardalo en la carpeta ${folder} de tu PC: reemplaza solo al que tenías y conserva los subtítulos.`,
       queuedToast: "Video agregado a la cola",
       cancellingToast: "Cancelando descarga...",
       playToInspectToast: "Reproducí el video hasta una línea con subtítulos",
       loginDesc: "Ingresá tu clave personal para acceder a tu biblioteca.",
       loginPlaceholder: "Clave personal...",
-      loginQrHint: "Para entrar desde el celular, escaneá el código QR que muestra la ventana de Chino TV en tu PC.",
+      loginQrHint: "Para entrar desde el celular, escaneá el código QR que muestra la ventana de Zimu Subtitler en tu PC.",
       loginRemember: "Recordar en este dispositivo",
       loginBtn: "Entrar",
       logoutBtn: "Salir",
@@ -173,7 +185,7 @@
       stateMap: { "en cola": "En cola", "descargando": "Bajando", "subtitulos": "Subtítulos", "listo": "Listo", "error": "Error" },
     },
     en: {
-      docTitle: "Chino TV · Learn Mandarin by watching videos",
+      docTitle: "Zimu Subtitler · Learn Mandarin by watching videos",
       brandTitle: "Back to home",
       taglineEs: "中文 · Pinyin · Español",
       taglineEn: "中文 · Pinyin · English",
@@ -183,12 +195,12 @@
       dlReadyTitle: "Local downloader is connected: YouTube links download in HD with subtitles.",
       dlAddonOnly: "● Basic mode",
       dlAddonOnlyShort: "● Basic",
-      dlAddonOnlyTitle: "HD Downloader is off. Turn it on from Chino TV on your PC.",
+      dlAddonOnlyTitle: "HD Downloader is off. Turn it on from Zimu Subtitler on your PC.",
       offline: "Offline",
       heroTitle: "Your Chinese video library",
-      heroDesc: "Paste a YouTube link to download it with triple subtitles, or watch your videos right here and on Stremio.",
+      heroDesc: "Paste a YouTube or Bilibili link to download it with triple subtitles, or watch your videos right here and on Stremio.",
       tone1: "1st", tone2: "2nd", tone3: "3rd", tone4: "4th", tone5: "neutral",
-      urlPlaceholder: "Paste a YouTube link here...",
+      urlPlaceholder: "Paste a YouTube or Bilibili link here...",
       paste: "Paste",
       q1080: "1080p HD (Recommended)",
       q720: "720p (lighter)",
@@ -215,7 +227,7 @@
       filterReady: "Ready",
       filterWorking: "Processing",
       searchPlaceholder: "Search by title or channel...",
-      emptyNoVideos: "No videos yet. Paste a YouTube link above to get started.",
+      emptyNoVideos: "No videos yet. Paste a YouTube or Bilibili link above to get started.",
       emptyNoMatch: "No videos match this filter.",
       statusReady: "✓ Ready",
       statusError: "Error",
@@ -302,21 +314,33 @@
       upToHsk6: "Up to HSK 6 (all)",
       dlApkgBtn: "⬇ Download Anki deck (.apkg)",
       tvModalTitle: "📺 Connect with Stremio (TV)",
-      tvSimpleSteps: "Open Stremio signed into your account (same one as your TV) and click below. It installs all 4 subtitle modes and your “Chino TV” video row all at once:",
-      tvPillRow: "🎬 Your “Chino TV” row",
-      tvPrimaryBtn: "📺 Install Chino TV in Stremio",
+      tvSimpleSteps: "Open Stremio signed into your account (same one as your TV) and click below. It installs all 4 subtitle modes and your “Zimu Subtitler” video row all at once:",
+      tvPillRow: "🎬 Your “Zimu Subtitler” row",
+      tvPrimaryBtn: "📺 Install Zimu Subtitler in Stremio",
       tvOrderNote: "On your TV, under Subtitles, they are four entries in a row: “Chinotri” (all three lines), “Chinopin” (Chinese and pinyin), {x} and “Chino” (Chinese only). In your own videos, Chinotri turns on by itself: it is the “English” entry.",
       tvOrderEs: "“Chinoesp” (Chinese and Spanish)",
       tvOrderEn: "“Chinoeng” (Chinese and English)",
       tvLangLabel: "Translation on TV and in Anki",
       tvLangSaved: "Done. On your TV, leave the video and open it again.",
       iaLabel: "Translate with AI on the PC",
-      tvAddrTemp: "Heads up: this address changes every time Chino TV restarts on your PC. If your TV stops finding the addon, install it again from here.",
-      tvAddrLocal: "This link only works for Stremio on this PC. For your TV, use “Conectar Stremio en la TV” in the Chino TV window.",
+      onTimeTitle: "Movies and shows with subtitles on time",
+      onTimeEs: "On your TV, go to Subtitles > Español and choose “Zimu Subtitler”: your PC listens to a bit of the video and puts the subtitle on time. If there are none in Spanish, it translates them.",
+      onTimeEn: "On your TV, go to Subtitles > English and choose “Zimu Subtitler”: your PC listens to a bit of the video and puts the subtitle on time. If there are none in English, it translates them.",
+      rdConnect: "Connect RealDebrid",
+      rdDisconnect: "Disconnect RealDebrid",
+      rdCancel: "Cancel",
+      rdOff: "If you use RealDebrid, connect it so your PC can find the video.",
+      rdWaiting: "Sign in to your RealDebrid account and approve:",
+      rdOpen: "Open RealDebrid (code {x})",
+      rdOn: "✓ RealDebrid connected.",
+      rdExpired: "The code expired. Try again.",
+      rdCut: "RealDebrid got disconnected. Connect it again.",
+      tvAddrTemp: "Heads up: this address changes every time Zimu Subtitler restarts on your PC. If your TV stops finding the addon, install it again from here.",
+      tvAddrLocal: "This link only works for Stremio on this PC. For your TV, use “Conectar Stremio en la TV” in the Zimu Subtitler window.",
       tvLibSettings: "Library settings (folder & auto playlist)",
       tvFolderTitle: "Synced folder on your PC",
       tvFolderPrefix: "Any video you place in",
-      tvFolderSuffix: "appears automatically here and in Chino TV on Stremio.",
+      tvFolderSuffix: "appears automatically here and in Zimu Subtitler on Stremio.",
       tvPlaylistTitle: "Auto-sync YouTube playlist (optional)",
       playlistPlaceholder: "Public or unlisted playlist link",
       saveBtn: "Save",
@@ -324,18 +348,18 @@
       installBtn: "Install",
       pastedToast: "Link pasted",
       pasteManualToast: "Long-press the box and tap Paste",
-      pasteFirstToast: "Paste a YouTube link first",
+      pasteFirstToast: "Paste a YouTube or Bilibili link first",
       dlStartedToast: "Download started on your PC!",
       improveBtn: "⬆ Get it in HD",
       improveTip: "This video is {q}p and looks blurry. Downloads it again in up to 1080p and keeps the subtitles.",
       dlRobot: "YouTube asks to confirm you're not a robot",
-      dlRobotHelp: "YouTube didn't allow the download. Get the video in 1080p with the program you use and save it in the Videos\\Chino TV folder on your PC: it replaces the old one by itself and keeps the subtitles.",
+      dlRobotHelp: (folder) => `YouTube didn't allow the download. Get the video in 1080p with the program you use and save it in the ${folder} folder on your PC: it replaces the old one by itself and keeps the subtitles.`,
       queuedToast: "Video added to queue",
       cancellingToast: "Cancelling download...",
       playToInspectToast: "Play the video to a line with subtitles",
       loginDesc: "Enter your personal access key to open your library.",
       loginPlaceholder: "Personal key...",
-      loginQrHint: "To open it on your phone, scan the QR code shown in the Chino TV window on your PC.",
+      loginQrHint: "To open it on your phone, scan the QR code shown in the Zimu Subtitler window on your PC.",
       loginRemember: "Remember this device",
       loginBtn: "Sign in",
       logoutBtn: "Log out",
@@ -704,7 +728,7 @@
           : (h.status === "error" ? "pill-red" : "pill-muted");
         const label = robot(h) ? t("dlRobot") : (h.status_text || h.status);
         return `<div class="history-pill"><strong class="pill ${cls}">${escapeHtml(label)}</strong><span title="${escapeHtml(h.title || h.url)}">${escapeHtml(h.title || h.url)}</span></div>`;
-      }).join("") + (robot(recent[0]) ? `<div class="history-help">${escapeHtml(t("dlRobotHelp"))}</div>` : "");
+      }).join("") + (robot(recent[0]) ? `<div class="history-help">${escapeHtml(t("dlRobotHelp", (state.overview || {}).local_folder || "Videos"))}</div>` : "");
     } else {
       historyStrip.style.display = "none";
     }
@@ -741,7 +765,7 @@
         ? `<span class="pill pill-green thumb-status">${escapeHtml(t("statusReady"))}</span>`
         : (v.estado === "error"
           ? `<span class="pill pill-red thumb-status">${escapeHtml(t("statusError"))}</span>`
-          : `<span class="pill pill-blue thumb-status">${escapeHtml(localizedState(v.estado, v.estado_texto))}</span>`);
+          : `<span class="pill pill-blue thumb-status">${escapeHtml(localizedState(v.estado, v.estado_texto) + (v.progreso ? ` ${v.progreso}%` : ""))}</span>`);
       const offlineBadge = v.saved_offline
         ? `<span class="pill pill-blue thumb-offline-pill">${escapeHtml(t("savedOfflineBadge"))}</span>`
         : "";
@@ -810,9 +834,44 @@
     $("tvPillAll").textContent = `中文 + Pinyin + ${en ? "English" : "Español"}`;
     $("tvPillTrans").textContent = `中文 + ${en ? "English" : "Español"}`;
     $("tvOrderNote").textContent = t("tvOrderNote").replace("{x}", t(en ? "tvOrderEn" : "tvOrderEs"));
+    $("tvPillOnTime").textContent = en ? "English on time" : "Español a tiempo";
+    $("onTimeHelp").textContent = t(en ? "onTimeEn" : "onTimeEs");
     if (data.ia) {
       $("iaToggle").checked = data.ia.activa;
       $("iaStatus").textContent = data.ia.texto[state.uiLang] || data.ia.texto.es;
+    }
+    if (data.a_tiempo) renderRealDebrid(data.a_tiempo.realdebrid);
+  }
+
+  // RealDebrid se conecta con un código que el usuario acepta en la página de RealDebrid: acá no se escribe ninguna clave
+  let rdTimer = null;
+  function renderRealDebrid(rd) {
+    state.realdebrid = rd;
+    const waiting = !rd.conectado && !!rd.codigo;
+    $("rdBtn").textContent = t(rd.conectado ? "rdDisconnect" : waiting ? "rdCancel" : "rdConnect");
+    $("rdStatus").textContent = t(rd.conectado ? "rdOn" : waiting ? "rdWaiting" : { vencido: "rdExpired", cortado: "rdCut" }[rd.aviso] || "rdOff");
+    $("rdLink").style.display = waiting ? "" : "none";
+    clearTimeout(rdTimer);
+    if (!waiting) return;
+    $("rdLink").href = rd.enlace;
+    $("rdLink").textContent = t("rdOpen").replace("{x}", rd.codigo);
+    rdTimer = setTimeout(async () => {
+      try {
+        const res = await fetch("/api/web/a-tiempo");
+        renderRealDebrid(res.ok ? (await res.json()).realdebrid : rd);
+      } catch { renderRealDebrid(rd); }
+    }, 3000);
+  }
+
+  async function toggleRealDebrid() {
+    const rd = state.realdebrid || {};
+    $("rdBtn").disabled = true;
+    try {
+      renderRealDebrid((await apiPost(`/api/web/realdebrid/${rd.conectado || rd.codigo ? "desconectar" : "conectar"}`)).realdebrid);
+    } catch (e) {
+      showToast(e.message);
+    } finally {
+      $("rdBtn").disabled = false;
     }
   }
 
@@ -1964,6 +2023,7 @@
       if (btn) saveTranslation({ idioma_traduccion: btn.dataset.tvLang });
     });
     $("iaToggle").addEventListener("change", (e) => saveTranslation({ traductor_ia: e.target.checked }));
+    $("rdBtn").addEventListener("click", toggleRealDebrid);
 
     document.querySelectorAll("[data-close-modal]").forEach((btn) => {
       btn.addEventListener("click", () => { $(btn.dataset.closeModal).style.display = "none"; });

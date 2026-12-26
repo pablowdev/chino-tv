@@ -11,9 +11,9 @@
       pillYtReady: "● YouTube listo",
       pillPhoneOnly: "● Celular",
       heroTitle: "Tu biblioteca de chino",
-      heroDesc: "Pegá cualquier enlace de YouTube para verlo con los 3 subtítulos, diccionario HSK y tarjetas.",
+      heroDesc: "Pegá cualquier enlace de YouTube o Bilibili para verlo con los 3 subtítulos, diccionario HSK y tarjetas.",
       tone1: "1º", tone2: "2º", tone3: "3º", tone4: "4º", tone5: "neutro",
-      urlPlaceholder: "Pegá un enlace de YouTube acá...",
+      urlPlaceholder: "Pegá un enlace de YouTube o Bilibili acá...",
       paste: "Pegar",
       addVideo: "+ Agregar video",
       ytLoginPrompt: "YouTube pidió iniciar sesión para leer los subtítulos de este video. Conectá tu cuenta una sola vez (queda solo en tu teléfono).",
@@ -25,7 +25,7 @@
       filterOffline: "📱 Sin conexión",
       filterPc: "🖥️ PC",
       searchPlaceholder: "Buscar por título o canal...",
-      emptyNoVideos: "Todavía no hay videos. Pegá un enlace de YouTube arriba o compartilo directo desde la app de YouTube.",
+      emptyNoVideos: "Todavía no hay videos. Pegá un enlace de YouTube o Bilibili arriba, o compartilo directo desde su app.",
       emptyNoMatch: "No encontré videos con ese filtro.",
       badgeOffline: "📱 Sin conexión",
       badgePc: "🖥️ PC",
@@ -91,16 +91,16 @@
       fcTryOther: "Probá eligiendo otro filtro HSK.",
       fcDoneBadge: "¡Completado!",
       fcDoneDesc: "Repasaste todas las palabras de este filtro.",
-      updAsk: "Chino TV puede actualizarse sola. Android te va a pedir que lo permitas, una única vez.",
+      updAsk: "Zimu Subtitler puede actualizarse sola. Android te va a pedir que lo permitas, una única vez.",
       updAllow: "Permitir",
       updReady: (v) => `Ya está la versión nueva (${v}).`,
       updMetered: (v, mb) => `Hay una versión nueva (${v}). Pesa ${mb} MB: se baja sola cuando tengas Wi-Fi.`,
       updBtn: "Actualizar ahora",
       updDownloading: (p) => `Bajando la versión nueva... ${p}%`,
-      updInstalling: "Chino TV se cierra un momento para actualizarse. Volvé a abrirla en unos segundos.",
+      updInstalling: "Zimu Subtitler se cierra un momento para actualizarse. Volvé a abrirla en unos segundos.",
       updCut: "No pude terminar de bajar la versión nueva. Fijate si tenés internet.",
       updRetry: "Probar otra vez",
-      updFailed: "No pude instalar la versión nueva. Podés bajarla desde la página de Chino TV.",
+      updFailed: "No pude instalar la versión nueva. Podés bajarla desde la página de Zimu Subtitler.",
       updPage: "Abrir la página",
       updLater: "Ahora no",
       updVersion: (v) => `Versión ${v}`,
@@ -112,7 +112,7 @@
       ytStatusOn: "✓ Conectada",
       ytStatusOff: "Sin conectar",
       pcSecTitle: "Sincronizar con tu PC (opcional)",
-      pcSecDesc: "Abrí Chino TV en tu PC y escaneá el código QR. Quedan vinculados al instante sin escribir claves.",
+      pcSecDesc: "Abrí Zimu Subtitler en tu PC y escaneá el código QR. Quedan vinculados al instante sin escribir claves.",
       pcStatusOn: "✓ Conectada",
       pcStatusOff: "No conectada",
       scanQrBtn: "📷 Escanear código QR de tu PC",
@@ -123,13 +123,15 @@
       disconnectBtn: "Desconectar",
       pastedToast: "Enlace pegado",
       pasteManualToast: "Mantené presionado y tocá Pegar",
-      invalidYtUrl: "Pegá un enlace válido de YouTube.",
+      invalidYtUrl: "Pegá un enlace válido de YouTube o Bilibili.",
       stepFetchingYt: "Buscando subtítulos en YouTube...",
+      biliSentPc: "Tu PC lo está bajando y le pone los subtítulos. Cuando esté listo, lo ves acá.",
+      biliNeedsPc: "Los videos de Bilibili los prepara tu PC. Abrí Zimu Subtitler ahí, vinculado con este celular, y volvé a probar.",
       stepBuildingPinyin: "Armando pinyin y diccionario HSK...",
       stepModelDl: "Descargando traductor local (solo la primera vez)...",
       stepTranslatingEs: (p) => `Traduciendo al español en tu teléfono (${p}%)...`,
       stepTranslatingEn: (p) => `Traduciendo al inglés en tu teléfono (${p}%)...`,
-      noZhSubsNoPc: "Este video no tiene subtítulos en chino disponibles en YouTube. Si conectás Chino TV en tu PC, los genera automáticamente a partir del audio.",
+      noZhSubsNoPc: "Este video no tiene subtítulos en chino disponibles en YouTube. Si conectás Zimu Subtitler en tu PC, los genera automáticamente a partir del audio.",
       noZhSubsSentPc: "Este video no tiene subtítulos en chino en YouTube. Lo envié a tu PC para que los genere a partir del audio.",
       sentToPcToast: "Video enviado a tu PC",
       savedOfflineToast: "Video guardado para ver sin conexión",
@@ -153,9 +155,9 @@
       pillYtReady: "● YouTube ready",
       pillPhoneOnly: "● Phone",
       heroTitle: "Your Chinese library",
-      heroDesc: "Paste any YouTube link to watch with triple subtitles, HSK dictionary, and flashcards.",
+      heroDesc: "Paste any YouTube or Bilibili link to watch with triple subtitles, HSK dictionary, and flashcards.",
       tone1: "1st", tone2: "2nd", tone3: "3rd", tone4: "4th", tone5: "neutral",
-      urlPlaceholder: "Paste a YouTube link here...",
+      urlPlaceholder: "Paste a YouTube or Bilibili link here...",
       paste: "Paste",
       addVideo: "+ Add video",
       ytLoginPrompt: "YouTube asked to sign in to read this video's subtitles. Sign in once (stays strictly on your phone).",
@@ -167,7 +169,7 @@
       filterOffline: "📱 Offline",
       filterPc: "🖥️ PC",
       searchPlaceholder: "Search by title or channel...",
-      emptyNoVideos: "No videos yet. Paste a YouTube link above or share straight from the YouTube app.",
+      emptyNoVideos: "No videos yet. Paste a YouTube or Bilibili link above, or share it straight from its app.",
       emptyNoMatch: "No videos match this filter.",
       badgeOffline: "📱 Offline",
       badgePc: "🖥️ PC",
@@ -233,16 +235,16 @@
       fcTryOther: "Try another HSK level filter.",
       fcDoneBadge: "All done!",
       fcDoneDesc: "You reviewed every word in this filter.",
-      updAsk: "Chino TV can update itself. Android will ask you to allow it, just once.",
+      updAsk: "Zimu Subtitler can update itself. Android will ask you to allow it, just once.",
       updAllow: "Allow",
       updReady: (v) => `A new version is ready (${v}).`,
       updMetered: (v, mb) => `There is a new version (${v}). It is ${mb} MB: it downloads by itself once you are on Wi-Fi.`,
       updBtn: "Update now",
       updDownloading: (p) => `Downloading the new version... ${p}%`,
-      updInstalling: "Chino TV closes for a moment to update. Open it again in a few seconds.",
+      updInstalling: "Zimu Subtitler closes for a moment to update. Open it again in a few seconds.",
       updCut: "I couldn't finish downloading the new version. Check your internet connection.",
       updRetry: "Try again",
-      updFailed: "The new version could not be installed. You can get it from the Chino TV page.",
+      updFailed: "The new version could not be installed. You can get it from the Zimu Subtitler page.",
       updPage: "Open the page",
       updLater: "Not now",
       updVersion: (v) => `Version ${v}`,
@@ -254,7 +256,7 @@
       ytStatusOn: "✓ Connected",
       ytStatusOff: "Not connected",
       pcSecTitle: "Sync with your PC (optional)",
-      pcSecDesc: "Open Chino TV on your PC and scan its QR code. They link automatically with no passwords.",
+      pcSecDesc: "Open Zimu Subtitler on your PC and scan its QR code. They link automatically with no passwords.",
       pcStatusOn: "✓ Connected",
       pcStatusOff: "Not connected",
       scanQrBtn: "📷 Scan your PC's QR code",
@@ -265,13 +267,15 @@
       disconnectBtn: "Disconnect",
       pastedToast: "Link pasted",
       pasteManualToast: "Long-press the box and tap Paste",
-      invalidYtUrl: "Please paste a valid YouTube link.",
+      invalidYtUrl: "Please paste a valid YouTube or Bilibili link.",
       stepFetchingYt: "Fetching subtitles from YouTube...",
+      biliSentPc: "Your PC is downloading it and adding the subtitles. It will show up here when it's ready.",
+      biliNeedsPc: "Bilibili videos are prepared by your PC. Open Zimu Subtitler there, linked to this phone, and try again.",
       stepBuildingPinyin: "Building pinyin & HSK dictionary...",
       stepModelDl: "Downloading local translator (first time only)...",
       stepTranslatingEs: (p) => `Translating to Spanish on your phone (${p}%)...`,
       stepTranslatingEn: (p) => `Translating to English on your phone (${p}%)...`,
-      noZhSubsNoPc: "This video doesn't have Chinese subtitles on YouTube. Connect Chino TV on your PC to generate them automatically from audio.",
+      noZhSubsNoPc: "This video doesn't have Chinese subtitles on YouTube. Connect Zimu Subtitler on your PC to generate them automatically from audio.",
       noZhSubsSentPc: "This video has no Chinese subtitles on YouTube. Sent to your PC to generate them from audio.",
       sentToPcToast: "Video sent to your PC",
       savedOfflineToast: "Video saved for offline viewing",
@@ -392,6 +396,10 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.remove("show"), 3000);
   }
+
+  // Los de Bilibili y los de tu carpeta no estan en YouTube (una PC con una version anterior no manda "url")
+  const pageUrl = (v) => (v.url === undefined ? `https://www.youtube.com/watch?v=${v.id}` : v.url);
+  const onYouTube = (v) => /youtube\.com/.test(pageUrl(v));
 
   function parseYouTubeId(raw) {
     const s = String(raw || "").trim();
@@ -580,6 +588,7 @@
         pc_has_video: false,
         source: loc.source || "youtube",
         origen_chino: loc.origen_chino || "",
+        url: loc.url,
         thumb_url: loc.thumb_url || `https://i.ytimg.com/vi/${loc.id}/hqdefault.jpg`,
         saved_at: Number(loc.saved_at || 0),
         anki_estado: "",
@@ -610,6 +619,7 @@
           tamano: Number(pv.tamano || 0),
           estado: pv.estado || "listo",
           estado_texto: pv.estado_texto || "",
+          progreso: pv.progreso || 0,
           error: pv.error || "",
           has_mp4: false,
           has_subs: Boolean(pv.has_subs),
@@ -618,6 +628,7 @@
           pc_ready: pv.estado === "listo",
           pc_has_video: Boolean(pv.has_video),
           source: "pc",
+          url: pv.url,
           origen_chino: pv.origen_chino || "",
           thumb_url: thumb,
           saved_at: 0,
@@ -669,7 +680,7 @@
       const topBadge = v.has_mp4
         ? `<span class="pill pill-blue thumb-status">${escapeHtml(t("badgeOffline"))}</span>`
         : (v.on_pc
-          ? `<span class="pill ${v.pc_ready ? "pill-green" : "pill-blue"} thumb-status">${escapeHtml(v.pc_ready ? t("badgePc") : (v.estado_texto || t("preparing")))}</span>`
+          ? `<span class="pill ${v.pc_ready ? "pill-green" : "pill-blue"} thumb-status">${escapeHtml(v.pc_ready ? t("badgePc") : (v.estado_texto || t("preparing")) + (v.progreso ? ` ${v.progreso}%` : ""))}</span>`
           : `<span class="pill pill-green thumb-status">${escapeHtml(t("badgeYoutube"))}</span>`);
 
       const secondBadge = (v.has_mp4 && v.on_pc)
@@ -693,7 +704,7 @@
         }
       }
 
-      const sendPcBtnHtml = (state.pcOnline && !v.on_pc && v.id.length === 11)
+      const sendPcBtnHtml = (state.pcOnline && !v.on_pc && v.id.length === 11 && pageUrl(v))
         ? `<button type="button" class="btn btn-subtle btn-sm" data-send-pc="${escapeHtml(v.id)}" title="${escapeHtml(t("sendPcTip"))}">🖥️</button>`
         : "";
 
@@ -795,7 +806,26 @@
     });
   }
 
+  // Bilibili no da los subtitulos: los hace la PC a partir del audio
+  async function addBilibiliUrl(url) {
+    const hint = $("addHint");
+    $("ytLoginBanner").style.display = "none";
+    hint.style.display = "none";
+    try {
+      if (state.pcOnline) await nativeCall("sendVideoToPc", url, "Full HD 1080p (MP4 - Recomendado)");
+      hint.textContent = t(state.pcOnline ? "biliSentPc" : "biliNeedsPc");
+      hint.style.display = "block";
+      if (state.pcOnline) {
+        $("urlInput").value = "";
+        refreshAll(true);
+      }
+    } catch (err) {
+      showToast((err && err.message) || "Error");
+    }
+  }
+
   async function addYouTubeUrl(rawUrl) {
+    if (/\b(bilibili\.com|b23\.tv|bili2233\.cn)\//i.test(rawUrl)) return addBilibiliUrl(rawUrl);
     const vid = parseYouTubeId(rawUrl);
     if (!vid) {
       showToast(t("invalidYtUrl"));
@@ -1119,6 +1149,11 @@
         if (state.activeVideoId !== vid) return;
         const pv = pcData.video || {};
         const useHtmlVideo = Boolean(pv.has_video && pv.video_url);
+        if (!useHtmlVideo && !onYouTube({ id: vid, url: pv.url })) {
+          showToast(t("biliSentPc"));
+          closeVideo();
+          return;
+        }
         applyLoadedVideo({
           video: {
             id: vid,
@@ -1200,7 +1235,7 @@
     } else {
       offBtn.style.display = "none";
     }
-    $("playerSendPcBtn").style.display = (state.pcOnline && !v.on_pc && v.id.length === 11) ? "inline-flex" : "none";
+    $("playerSendPcBtn").style.display = (state.pcOnline && !v.on_pc && v.id.length === 11 && pageUrl(v)) ? "inline-flex" : "none";
 
     const ankiBtn = $("sendAnkiBtn");
     if (v.on_pc && state.pcOnline) {
@@ -1880,7 +1915,8 @@
       if (sendPcBtn) {
         const vid = sendPcBtn.dataset.sendPc;
         try {
-          await nativeCall("sendVideoToPc", `https://www.youtube.com/watch?v=${vid}`, "Full HD 1080p (MP4 - Recomendado)");
+          const item = getUnifiedVideos().find((v) => v.id === vid) || { id: vid };
+          await nativeCall("sendVideoToPc", pageUrl(item), "Full HD 1080p (MP4 - Recomendado)");
           showToast(t("sentToPcToast"));
           refreshAll(true);
         } catch (err) {
@@ -1994,7 +2030,8 @@
     $("playerSendPcBtn").addEventListener("click", async () => {
       if (!state.activeVideoId) return;
       try {
-        await nativeCall("sendVideoToPc", `https://www.youtube.com/watch?v=${state.activeVideoId}`, "Full HD 1080p (MP4 - Recomendado)");
+        const item = getUnifiedVideos().find((v) => v.id === state.activeVideoId) || { id: state.activeVideoId };
+        await nativeCall("sendVideoToPc", pageUrl(item), "Full HD 1080p (MP4 - Recomendado)");
         showToast(t("sentToPcToast"));
         $("playerSendPcBtn").style.display = "none";
       } catch (err) {

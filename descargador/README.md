@@ -10,9 +10,9 @@ Aplicación sencilla de escritorio para Windows que usa `yt-dlp` y `ffmpeg` para
 5. Si YouTube solicita confirmar inicio de sesión en tu conexión, puedes elegir tu navegador o un archivo `cookies.txt` en **Sesión YouTube (opcional)**.
 6. Haz clic en **Descargar video**.
 
-## Servicio local para Chino TV Web (PC y celular)
+## Servicio local para Zimu Subtitler Web (PC y celular)
 1. Haz doble clic en **`Iniciar-Servidor-Movil.bat`** (escucha solo en `127.0.0.1:8766`, sin quedar expuesto a la red Wi-Fi ni chocar con el puerto 8765 de AnkiConnect).
-2. Chino TV Web (`/app/`) se conecta automáticamente a este servicio local para bajar videos en HD cuando pegás un enlace desde tu PC o celular.
+2. Zimu Subtitler Web (`/app/`) se conecta automáticamente a este servicio local para bajar videos en HD cuando pegás un enlace desde tu PC o celular.
 
 ## Archivos
 - `Descargar-YouTube.bat`: Lanzador de escritorio en la PC (sin consola negra).
