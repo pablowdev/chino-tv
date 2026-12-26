@@ -1021,6 +1021,9 @@ input:focus, select:focus { border-color: var(--blue); }
   font-size: 0.78rem;
   color: var(--text);
 }
+.tv-settings { margin-top: 14px; display: grid; gap: 10px; }
+.tv-ia { cursor: pointer; }
+.tv-ia input { width: 18px; height: 18px; accent-color: var(--accent); }
 .modal-details {
   margin-top: 12px;
   padding-top: 12px;

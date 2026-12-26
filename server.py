@@ -4,10 +4,10 @@ Addon de Stremio para aprender mandarin: subtitulos 中文 / pinyin / espanol.
 - Busca subtitulos en chino del video en OpenSubtitles (addon publico de Stremio).
 - Los pasa a chino simplificado y genera el pinyin con tonos, agrupado por palabras
   y con un color por tono.
-- Espanol, de mejor a peor:
-    1. subtitulos en espanol hechos por personas, alineados por tiempo con el chino;
-    2. ingles hecho por personas (o el ingles de un subtitulo bilingue) traducido al espanol;
-    3. traduccion automatica desde el chino (Argos Translate, local, sin cuentas ni claves).
+- Traduccion (espanol o, si se prefiere, ingles), de mejor a peor:
+    1. subtitulos hechos por personas, alineados por tiempo con el chino;
+    2. traduccion con inteligencia artificial en la propia PC (traductor.py), que tarda unos minutos;
+    3. mientras tanto, una traduccion rapida (Argos Translate, tambien local, sin cuentas ni claves).
 - Cuatro modos, cada uno es un addon aparte en Stremio (mismo servidor):
     /manifest.json          中文+Pinyin+Español
     /pinyin/manifest.json   中文+Pinyin
@@ -19,6 +19,7 @@ Addon de Stremio para aprender mandarin: subtitulos 中文 / pinyin / espanol.
 Uso:  venv\\Scripts\\python.exe server.py [--public URL] [--sin-tareas]     (escucha en 127.0.0.1:7010)
 Pagina con los enlaces de instalacion:  <URL>/instalar
 """
+import contextlib
 import functools
 import gc
 import hashlib
@@ -36,6 +37,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import requests
 
+import traductor
 import web_app
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -54,7 +56,7 @@ PORT = int(os.environ.get("PORT", "7010"))
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")
 OS_ADDON = "https://opensubtitles-v3.strem.io"
 CINEMETA = "https://v3-cinemeta.strem.io"
-VERSION = "2.11.3"
+VERSION = "2.12.0"
 DATA_VERSION = 3  # cambiarlo invalida la cache de subtitulos procesados
 LANG = "zho"  # codigo ISO real: la tele lo muestra dentro del grupo "Chino / 中文"
 
@@ -91,6 +93,10 @@ MODES = {
 
 DEFAULT_CONFIG = {
     "colores_tono": True,
+    # idioma de la traduccion en la tele y en las tarjetas de Anki: "es" o "en"
+    "idioma_traduccion": "es",
+    # traducir con inteligencia artificial en esta PC (la primera vez baja el modelo; ver traductor.py)
+    "traductor_ia": True,
     # idiomas que deja pasar el reemplazo filtrado de OpenSubtitles (/opensubs/manifest.json)
     "opensubtitles_idiomas": ["spa", "eng"],
     # playlist de YouTube (publica u oculta) cuyos videos se agregan solos a "YouTube 中文"
@@ -169,6 +175,28 @@ def cfg():
     return _cfg["val"]
 
 
+def idioma():
+    return "en" if cfg().get("idioma_traduccion") == "en" else "es"
+
+
+def mode_name(key):
+    return MODES[key]["name"].replace("Español", "English") if idioma() == "en" else MODES[key]["name"]
+
+
+def srt_query(key):
+    """Va en la direccion del subtitulo: si cambia, la tele lo pide de nuevo en vez de usar el que tenia guardado."""
+    return f"v={VERSION}" + ("&t=en" if MODES[key]["es"] and idioma() == "en" else "")
+
+
+def guardar_ajustes(cambios):
+    import web_app  # ahi esta la forma segura de escribir config.json
+
+    web_app.save_settings(DATOS, cambios)
+    if cambios.get("traductor_ia") is False:
+        ia.cerrar()
+    _ia_wake.set()
+
+
 _klocks = {}
 _klocks_guard = threading.Lock()
 
@@ -202,14 +230,15 @@ class Model:
         self.folder = os.path.join(folder, "model")
         self.tr = ctranslate2.Translator(self.folder, device="cpu", inter_threads=1, intra_threads=threads)
 
-    def translate(self, texts):
+    def translate(self, texts, beam=2):
         if not texts:
             return []
         toks = [self.sp.encode(t, out_type=str) for t in texts]
-        res = gpu_translate(self.folder, toks) if len(toks) >= GPU_MIN_LINES else None
-        if res is None:
-            res = [r.hypotheses[0] for r in self.tr.translate_batch(toks, beam_size=2, max_batch_size=32, replace_unknowns=True)]
-        return [self.sp.decode(r).strip() for r in res]
+        with placa_libre() if len(toks) >= GPU_MIN_LINES else contextlib.nullcontext():
+            res = gpu_translate(self.folder, toks) if len(toks) >= GPU_MIN_LINES else None
+            if res is None:
+                res = [r.hypotheses[0] for r in self.tr.translate_batch(toks, beam_size=beam, max_batch_size=32, replace_unknowns=True)]
+        return [" ".join(self.sp.decode(r).replace("\u2581", " ").split()) for r in res]  # la marca de espacio queda en las palabras que no conoce
 
     def score(self, pairs):
         """Que tan creible es cada traduccion: [(texto, traduccion)] -> logaritmo de la probabilidad (0 es lo mas creible)."""
@@ -361,9 +390,9 @@ SPLIT_ZH = re.compile(r"(?<=[。！？!?；;…，,])\s*|\s+")
 SPLIT_EN = re.compile(r"(?<=[.!?;…])\s+")
 
 
-def mt_lines(lines, src):
-    """Traduce al espanol frase por frase (el modelo descarta la 2a oracion si recibe varias).
-    src='zh': chino -> ingles -> espanol;  src='en': ingles -> espanol."""
+def mt_lines(lines, src, dst="es"):
+    """La traduccion rapida, frase por frase (el modelo descarta la 2a oracion si recibe varias).
+    src='zh': chino -> ingles (-> espanol);  src='en': ingles -> espanol."""
     t = tools()
     split = SPLIT_ZH if src == "zh" else SPLIT_EN
     pieces, owner = [], []
@@ -375,16 +404,16 @@ def mt_lines(lines, src):
     signs = [p.isupper() and len(p) > 3 for p in pieces]  # "GIRLS' DORMITORY": el modelo no entiende todo en mayusculas
     pieces = [p.capitalize() if s else p for p, s in zip(pieces, signs)]
     try:
-        en = t["zh_en"].translate(pieces) if src == "zh" else pieces
-        es = [x.upper() if s else x for x, s in zip(t["en_es"].translate(en), signs)]
+        res = t["zh_en"].translate(pieces) if src == "zh" else pieces
+        res = [x.upper() if s else x for x, s in zip(t["en_es"].translate(res) if dst == "es" else res, signs)]
     except Exception as e:  # nunca romper el subtitulo por la traduccion
         log("traduccion fallo:", repr(e))
-        es = [""] * len(pieces)
+        res = [""] * len(pieces)
     out = [[] for _ in lines]
     prev_owner, prev_piece = None, ""
-    for i, s, p in zip(owner, es, pieces):
+    for i, s, p in zip(owner, res, pieces):
         if s:
-            after_comma = i == prev_owner and prev_piece[-1:] in "，,、" and out[i] and out[i][-1][-1:] not in ".!?…"
+            after_comma = dst == "es" and i == prev_owner and prev_piece[-1:] in "，,、" and out[i] and out[i][-1][-1:] not in ".!?…"
             if after_comma and s[:1].isupper():
                 s = s[:1].lower() + s[1:]  # despues de una coma sigue en minuscula
             out[i].append(s)
@@ -742,7 +771,7 @@ def stage1_cues(parsed):
             py, pyc, en = render_pinyin(parts, syl_plain), render_pinyin(parts, syl_font), " ".join(en_l)
         else:  # linea sin chino (creditos, musica...)
             zh, py, pyc, en = " ".join(c["lines"]), "", "", ""
-        cues.append({"a": c["a"], "b": c["b"], "zh": zh, "py": py, "pyc": pyc, "en": en, "es": "", "es_src": ""})
+        cues.append({"a": c["a"], "b": c["b"], "zh": zh, "py": py, "pyc": pyc, "en": en, "en_src": "en" if en else "", "es": "", "es_src": ""})
     return {"v": DATA_VERSION, "cues": cues}
 
 
@@ -801,16 +830,54 @@ def fill_gaps(cues, kind, vid, i):
     return cues, info
 
 
-def stage2(d, kind, vid, ref):
-    """Agrega el espanol a cada linea (subtitulos de OpenSubtitles)."""
-    fill_spanish(d, _os_sources(kind, vid, ES_CODES, ref, 3), lambda: _os_sources(kind, vid, EN_CODES, ref, 2),
-                 english_times(d["cues"], kind, vid, ref))
+def stage2(d, kind, vid, ref, lang="es"):
+    """Agrega la traduccion a cada linea (subtitulos de OpenSubtitles)."""
+    times, en = english_times(d["cues"], kind, vid, ref), lambda: _os_sources(kind, vid, EN_CODES, ref, 2)
+    if lang == "en":
+        fill_english(d, en, times)
+    else:
+        fill_spanish(d, _os_sources(kind, vid, ES_CODES, ref, 3), en, times)
+
+
+def human_english(d, sources):
+    """Anota el ingles hecho por personas, si hay: ayuda a traducir mejor y es lo que se muestra a quien lo prefiere al espanol.
+    sources: funcion que devuelve los subtitulos en ingles (se piden solo si hacen falta)."""
+    if "ingles" in d:
+        return
+    texts, inf = _first_aligned(d["cues"], sources(), "inglés")
+    for c, txt in zip(d["cues"], texts or [""] * len(d["cues"])):
+        c["en"] = c["en"] or txt
+        c["en_src"] = "en" if c["en"] else ""
+    d["ingles"] = inf or {}
+
+
+def add_alone(d, alone, lang, src, texts):
+    """Donde el chino no tiene nada y los otros idiomas si, al menos la traduccion.  alone: lineas de esos otros subtitulos."""
+    n = len(d["cues"])
+    for c, txt in zip(alone, texts):
+        room = _room(d["cues"], c["a"], c["b"])
+        if txt and room:
+            new = {"a": room[0], "b": room[1], "zh": "", "py": "", "pyc": "", "en": "", "en_src": "", "es": "", "es_src": ""}
+            if src == "en":
+                new.update(en=cue_text(c), en_src="en")
+            d["cues"] = sorted(d["cues"] + [{**new, lang: txt, lang + "_src": src}], key=lambda x: x["a"])
+    return len(d["cues"]) - n
+
+
+def fill_english(d, sources, times=None):
+    """El ingles de cada linea, para quien lo prefiere al espanol: hecho por personas o, si no hay, traducido del chino."""
+    human_english(d, sources)
+    todo = [c for c in d["cues"] if not c["en"] and c["py"]]
+    for c, txt in zip(todo, mt_lines([c["zh"] for c in todo], "zh", "en")):
+        c["en"], c["en_src"] = txt, "zh"
+    alone = uncovered(times or [], d["cues"])
+    add_alone(d, alone, "en", "en", [cue_text(c) for c in alone])
+    d["en_done"] = True
 
 
 def fill_spanish(d, es_sources, en_sources, times=None):
-    """es_sources: subtitulos en espanol hechos por personas; en_sources: funcion que devuelve los de ingles
-    (se piden solo si hacen falta).  times (peliculas y series): ver english_times; con eso se separa lo que el espanol trae
-    junto, y donde el chino no tiene nada queda al menos el espanol."""
+    """es_sources: subtitulos en espanol hechos por personas; en_sources: ver human_english.  times (peliculas y series): ver
+    english_times; con eso se separa lo que el espanol trae junto, y donde el chino no tiene nada queda al menos el espanol."""
     cues = d["cues"]
     n = len(cues)
     es, src = [""] * n, [""] * n
@@ -824,38 +891,25 @@ def fill_spanish(d, es_sources, en_sources, times=None):
         for i, txt in enumerate(assign(cues, human)):
             if txt:
                 es[i], src[i] = txt, "es"
-    # 2) lineas en ingles dentro del propio subtitulo chino (subtitulos bilingues)
-    todo = [i for i in range(n) if not es[i] and cues[i]["en"]]
+    # 2) ingles hecho por personas, traducido al espanol
+    if any(not es[i] and cues[i]["py"] and not cues[i]["en"] for i in range(n)):
+        human_english(d, en_sources)
+        info["ingles_humano"] = d["ingles"]
+    todo = [i for i in range(n) if not es[i] and cues[i]["en"] and (cues[i]["py"] or not cues[i]["zh"])]
     for i, txt in zip(todo, mt_lines([cues[i]["en"] for i in todo], "en")):
         if txt:
             es[i], src[i] = txt, "en"
-    # 3) ingles hecho por personas, traducido al espanol
-    todo = [i for i in range(n) if not es[i] and cues[i]["py"]]
-    if todo:
-        texts, inf = _first_aligned(cues, en_sources(), "inglés")
-        if texts:
-            info["ingles_humano"] = inf
-            sel = [i for i in todo if texts[i]]
-            for i, txt in zip(sel, mt_lines([texts[i] for i in sel], "en")):
-                if txt:
-                    es[i], src[i] = txt, "en"
-    # 4) traduccion automatica desde el chino
+    # 3) traduccion rapida desde el chino
     todo = [i for i in range(n) if not es[i] and cues[i]["py"]]
     for i, txt in zip(todo, mt_lines([cues[i]["zh"] for i in todo], "zh")):
         es[i], src[i] = txt, "zh"
     for c, e, s in zip(cues, es, src):
         c["es"], c["es_src"] = e, s
     info["lineas"] = {"espanol_humano": src.count("es"), "desde_ingles": src.count("en"), "desde_chino": src.count("zh")}
-    # 5) donde el chino no tiene nada y los otros idiomas si, al menos el espanol
     if times is not None:
         alone = uncovered(spoken(human) if human else times, cues)
         texts = [cue_text(c) for c in alone]
-        for c, txt in zip(alone, texts if human else mt_lines(texts, "en")):
-            room = _room(d["cues"], c["a"], c["b"])
-            if txt and room:
-                d["cues"] = sorted(d["cues"] + [{"a": room[0], "b": room[1], "zh": "", "py": "", "pyc": "", "en": "", "es": txt,
-                                                 "es_src": "es" if human else "en"}], key=lambda x: x["a"])
-        info["lineas"]["solo_espanol"] = len(d["cues"]) - n
+        info["lineas"]["solo_espanol"] = add_alone(d, alone, "es", "es" if human else "en", texts if human else mt_lines(texts, "en"))
     d["es_info"] = info
     d["es_done"] = True
 
@@ -864,10 +918,10 @@ def data_path(src):
     return os.path.join(CACHE, hashlib.sha1(src.encode()).hexdigest() + ".json")
 
 
-def get_data(kind, vid, i, need_es):
-    """Subtitulo chino numero i del video, procesado (y guardado en cache)."""
+def get_data(kind, vid, i, lang=None):
+    """Subtitulo chino numero i del video, procesado (y guardado en cache).  lang: con la traduccion a ese idioma."""
     if vid.startswith(YT_PREFIX):
-        return yt_get_data(vid[len(YT_PREFIX):])
+        return (yt_english if lang == "en" else yt_get_data)(vid[len(YT_PREFIX):])
     entries = zh_entries(kind, vid)
     if i >= len(entries):
         return None
@@ -883,24 +937,27 @@ def get_data(kind, vid, i, need_es):
             d.update(src=src, archivo=ref.get("subtitleFileName"), huecos_v=GAPS_VERSION, huecos=gaps)
             write_json(path, d)
             log(f"chino+pinyin listo: {vid} #{i} ({len(d['cues'])} lineas, {gaps}, {time.time() - t0:.0f}s)")
-        if need_es and not d.get("es_done"):
+        if lang and not d.get(lang + "_done"):
             t0 = time.time()
-            stage2(d, kind, vid, ref)
+            stage2(d, kind, vid, ref, lang)
             write_json(path, d)
-            log(f"español listo: {vid} #{i} {d['es_info']['lineas']} ({time.time() - t0:.0f}s)")
+            log(f"traducción rápida ({lang}) lista: {vid} #{i} ({time.time() - t0:.0f}s)")
     return d
 
 
-def render(d, mode):
+def render(d, mode, lang="es", notice=""):
     colors = cfg().get("colores_tono", True)
     blocks = []
+    free = min([c["a"] for c in d["cues"]] + [7000])  # el aviso va al principio, si todavia nadie habla
+    if notice and free >= 3000:
+        blocks.append(f"1\n{fmt_time(0)} --> {fmt_time(free - 200)}\n{notice}\n")
     for c in d["cues"]:
         lines = [c["zh"]] if c["zh"] else []
         if mode["py"] and c["py"]:
             lines.append(c["pyc"] if colors else f"<i>{c['py']}</i>")
-        if mode["es"] and c.get("es"):
-            lines.append(c["es"])
-        if lines:  # donde el chino no tiene nada solo hay espanol, y no va en los modos sin espanol
+        if mode["es"] and c.get(lang):
+            lines.append(c[lang])
+        if lines:  # donde el chino no tiene nada solo hay traduccion, y no va en los modos sin traduccion
             blocks.append(f"{len(blocks) + 1}\n{fmt_time(c['a'])} --> {fmt_time(c['b'])}\n" + "\n".join(lines) + "\n")
     return "\n".join(blocks)
 
@@ -928,6 +985,14 @@ def best_index(kind, vid):
     return min(range(len(entries)), key=rank)
 
 
+def prepare(kind, vid, i, priority):
+    """Deja lista la traduccion rapida y anota el subtitulo para que la IA la mejore."""
+    d = get_data(kind, vid, i, idioma())
+    if d and ia_falta(d, idioma()):
+        ia_pedir(kind, vid, i, idioma(), priority)
+    return d
+
+
 def prewarm(kind, vid):
     """Prepara el subtitulo apenas se abre el video, y despues el del episodio siguiente."""
     if time.time() - _prewarmed.get((kind, vid), 0) < 600:
@@ -936,17 +1001,296 @@ def prewarm(kind, vid):
 
     def run():
         try:
-            get_data(kind, vid, best_index(kind, vid), True)
+            prepare(kind, vid, best_index(kind, vid), 0)
             m = re.fullmatch(r"(tt\d+):(\d+):(\d+)", vid)
             if kind == "series" and m:
                 nxt = f"{m[1]}:{m[2]}:{int(m[3]) + 1}"
                 i = best_index(kind, nxt)
                 if i is not None:
-                    get_data(kind, nxt, i, True)
+                    prepare(kind, nxt, i, 1)
         except Exception as e:
             log("preparacion fallo:", repr(e))
 
     threading.Thread(target=run, daemon=True).start()
+
+
+# ---------------------------------------------------------------- traduccion con IA
+# La version rapida esta en segundos y es la que se entrega primero: la tele espera 8 segundos y se rinde. Despues, de fondo, la IA
+# (traductor.py) rehace lo que no tradujo una persona y lo guarda en el mismo lugar. docs/PROYECTO.md, "Traduccion con IA".
+IA_VERSION = 1  # cambiarlo hace que la IA traduzca todo de nuevo
+IA_SAVE_S = 20  # cada cuanto guarda lo que lleva hecho
+IA_LINES_S = {"grande": 3.5, "chico": 1.5}  # renglones por segundo, hasta medirlo en esta PC
+ia = traductor.Traductor(os.path.join(RECURSOS, "models", "traductor"), log)
+_ia_lock = threading.Lock()
+_ia_wake = threading.Event()
+_ia_asked = {}  # peliculas y series abiertas: (kind, vid, i, idioma) -> (prioridad, cuando). Los videos propios se buscan solos
+_ia_now = {"estado": "", "titulo": "", "falta": 0, "ritmo": 0.0}
+_gpu_use = {"apuro": 0, "ia": False}
+
+
+@contextlib.contextmanager
+def placa_libre():
+    """Para lo que no puede esperar (transcribir, la traduccion rapida): la IA suelta la placa de video y sigue cuando termina."""
+    with _ia_lock:
+        _gpu_use["apuro"] += 1
+    try:
+        ia.cerrar()
+        while _gpu_use["ia"]:  # puede estar justo prendiendolo
+            time.sleep(0.1)
+            ia.cerrar()
+        yield
+    finally:
+        with _ia_lock:
+            _gpu_use["apuro"] -= 1
+
+
+def ia_activa():
+    return cfg().get("traductor_ia", True) is not False
+
+
+def ia_falta(d, lang):
+    """Que lineas le quedan a la IA: las que no tradujo una persona ni ella."""
+    done = (d.get("ia") or {}).get(lang)
+    if done == IA_VERSION:
+        return []
+    good = (lang,) if done else (lang, "ia")  # hecho con otra version: todo de nuevo
+    return [k for k, c in enumerate(d["cues"]) if (c["py"] or (c["en"] and not c["zh"])) and c.get(lang + "_src") not in good]
+
+
+def ia_pedir(kind, vid, i, lang, priority):
+    """priority: 0 = lo que se esta por ver, 1 = el capitulo que sigue."""
+    if ia_activa():
+        with _ia_lock:
+            _ia_asked[(kind, vid, i, lang)] = (min(priority, _ia_asked.get((kind, vid, i, lang), (9, 0))[0]), time.time())
+        _ia_wake.set()
+
+
+def ia_siguiente():
+    """Lo proximo: lo que se esta por ver, el capitulo que sigue y, si no hay nada de eso y la PC esta enchufada, los videos propios
+    desde el mas nuevo."""
+    with _ia_lock:
+        asked = sorted(_ia_asked, key=lambda x: (_ia_asked[x][0], -_ia_asked[x][1]))
+    if asked:
+        return asked[0]
+    if traductor.con_bateria():
+        return None
+    vids = sorted((e for e in yt_db().values() if e.get("estado") == "listo" and not e.get("borrado")),
+                  key=lambda e: e.get("agregado", ""), reverse=True)
+    for lang in (idioma(), "es" if idioma() == "en" else "en"):
+        for e in vids:
+            d = read_json(yt_data_path(e["id"])) or {}
+            asked = d.get(lang + "_done") or lang == idioma()  # el otro idioma, solo si alguna vez alguien lo miro
+            if d.get("v") == DATA_VERSION and asked and (not d.get(lang + "_done") or "maquina" not in d or ia_falta(d, lang)):
+                return "movie", YT_PREFIX + e["id"], 0, lang
+    return None
+
+
+def ia_traducir(kind, vid, i, lang):
+    """Rehace con la IA lo que no tradujo una persona y lo va guardando.  Devuelve False si lo dejo por la mitad."""
+    job, own = (kind, vid, i, lang), vid.startswith(YT_PREFIX)
+    d = get_data(kind, vid, i, lang)
+    yt = yt_db().get(vid[len(YT_PREFIX):]) or {} if own else {}
+    path, lock = (yt_data_path(yt["id"]), klock(("yt", yt["id"]))) if own else (data_path(d["src"]), klock(d["src"]))
+    title = yt.get("titulo") if own else " ".join(video_title(kind, vid)).strip()
+    while True:  # sin el candado: si la tele pide este subtitulo mientras tanto, no puede esperar
+        stamp = os.stat(path).st_mtime_ns
+        d = read_json(path)
+        if own:
+            human_english(d, lambda: side_sources(entry_subs(yt), "en"))
+            unmask_machine(d)
+        else:
+            human_english(d, lambda: _os_sources(kind, vid, EN_CODES, zh_entries(kind, vid)[i], 2))
+        with lock:
+            if os.stat(path).st_mtime_ns == stamp:
+                write_json(path, d)
+                break
+    cues, todo = d["cues"], ia_falta(d, lang)
+    texts = [c["zh"] or c["en"] for c in cues]
+    help_en = [c["en"] if lang != "en" and c["zh"] and c.get("en_src") == "en" else "" for c in cues]
+    ready = {k: c[lang] for k, c in enumerate(cues) if c.get(lang) and c.get(lang + "_src") in (lang, "ia")}
+    new, saved, cut, whole, t0, chosen = {}, [time.time()], [], False, time.time(), idioma()
+
+    def save(end=False):
+        now = read_json(path)
+        if not now or [c["zh"] for c in now["cues"]] != [c["zh"] for c in cues]:
+            raise RuntimeError("el subtitulo cambio mientras lo traducia")
+        for k, txt in list(new.items()):
+            now["cues"][k].update({lang: txt, lang + "_src": "ia"})
+        if end:
+            now["ia"] = {**(now.get("ia") or {}), lang: IA_VERSION}
+        write_json(path, now)
+        saved[0] = time.time()
+
+    def done(k, txt):
+        new[k] = txt
+        _ia_now["falta"] = len(todo) - len(new)
+
+    def go_on():
+        if time.time() - saved[0] > IA_SAVE_S and lock.acquire(blocking=False):  # sin esperar: el que lo tiene puede querer la placa
+            try:
+                save()
+            finally:
+                lock.release()
+        with _ia_lock:
+            mine = _ia_asked.get(job, (5, 0))[0]
+            urgent = _gpu_use["apuro"] or any(p[0] < mine for p in _ia_asked.values())
+        if urgent or not ia_activa() or idioma() != chosen:  # si acaban de elegir el otro idioma, ese va primero
+            cut.append(1)
+        return not cut
+
+    with _ia_lock:
+        if _gpu_use["apuro"]:
+            return False
+        _gpu_use["ia"] = True
+    _ia_now.update(titulo=title or vid, falta=len(todo))
+    try:
+        if todo:
+            ia.traducir(texts, lang, title or "", help_en, todo, ready, done, go_on)
+        whole = not cut
+    except traductor.Pausa:
+        pass
+    finally:
+        _gpu_use["ia"] = False
+        _ia_now.update(titulo="", falta=0)
+        if new or whole:  # si fallo, queda lo que alcanzo a hacer y se sigue otro dia
+            with lock:
+                save(end=whole)
+    if len(new) >= 45:
+        _ia_now["ritmo"] = len(new) / (time.time() - t0)
+    log(f"IA ({lang}): {title or vid}: {len(new)} de {len(todo)} lineas en {time.time() - t0:.0f}s" + ("" if whole else " (sigue despues)"))
+    return whole
+
+
+def ia_preparar():
+    """True si se puede traducir ahora.  La primera vez baja el modelo solo, sin molestar: si la conexion es de uso medido o falta
+    lugar en el disco no lo baja, y mientras se mira un video espera."""
+    state = lambda x: _ia_now.update(estado=x)
+    if not ia_activa():
+        return state("apagada")
+    if not ia.modelo:
+        return state("basica")
+    if ia.bajado():
+        state("lista" if ia.listo() else "error")
+        return ia.listo()
+    if ia.falta_lugar():
+        return state("lugar")
+    if traductor.conexion_medida():
+        return state("medida")
+    if traductor.con_bateria():
+        return state("bateria")
+    state("bajando")
+    if not ia.preparar(lambda: ia_activa() and not watching()):
+        return state("espera")
+    log(f"IA: {ia.modelo['nombre']} bajado")
+    state("lista")
+    return True
+
+
+def ia_worker():
+    fails = {}
+    while True:
+        job, pause = None, 600
+        try:
+            if ia_preparar():
+                job = ia_siguiente()
+                if job and not _gpu_use["apuro"]:
+                    if ia_traducir(*job):
+                        with _ia_lock:
+                            _ia_asked.pop(job, None)
+                    fails.pop(job, None)
+                    continue
+                pause = 1 if job else 600
+            elif _ia_now["estado"] in ("espera", "bateria", "medida"):
+                pause = 60
+        except traductor.NoArranca as e:
+            log("IA: el motor no arranca:", e)
+            pause = 5
+        except Exception as e:
+            log("IA: no pude seguir:", repr(e))
+            if job is None:  # la bajada: sin internet, por ejemplo
+                _ia_now["estado"] = "espera"
+            else:
+                fails[job] = fails.get(job, 0) + 1
+                if fails[job] >= 3:
+                    ia_skip(job)
+                pause = 20
+        ia.cerrar()
+        _ia_wake.wait(pause)
+        _ia_wake.clear()
+
+
+def ia_skip(job):
+    """Algo de este subtitulo no anda: queda la traduccion rapida y se sigue con los demas."""
+    kind, vid, i, lang = job
+    with _ia_lock:
+        _ia_asked.pop(job, None)
+    if vid.startswith(YT_PREFIX):
+        path = yt_data_path(vid[len(YT_PREFIX):])
+        d = read_json(path)
+        if d:
+            d["ia"] = {**(d.get("ia") or {}), lang: IA_VERSION}
+            write_json(path, d)
+
+
+def ia_minutes(n):
+    speed = _ia_now["ritmo"] or IA_LINES_S.get(ia._modelo, 2)
+    return max(1, round(n / speed / 60 + 0.5))
+
+
+def ia_notice(d, lang):
+    """Lo que dice el subtitulo en los primeros segundos mientras la IA no termino.  "" si no hace falta."""
+    n = len(ia_falta(d, lang))
+    if n < 0.1 * len(d["cues"]) or not ia_activa() or not ia.listo():
+        return ""
+    m = ia_minutes(n)
+    if lang == "en":
+        return f"Chino TV: in about {m} minute{'s' * (m > 1)}, choose this subtitle again for a better translation."
+    return f"Chino TV: en unos {m} minuto{'s' * (m > 1)}, volvé a elegir este subtítulo y va a estar mejor traducido."
+
+
+def ia_estado():
+    """Para mostrar en el Panel y en la web."""
+    got, m, st = ia.bajada, ia.modelo or {}, _ia_now["estado"] if ia_activa() else "apagada"
+    gb = lambda n: f"{n / 1024 ** 3:.1f}".replace(".", ",")
+    size = gb(m.get("bytes", 0))
+    if st == "bajando" and got:
+        st_es, st_en = (f"Bajando el traductor: {gb(got['hecho'])} de {size} GB. Es una sola vez.",
+                        f"Downloading the translator: {gb(got['hecho'])} of {size} GB. Just this once.")
+    elif _ia_now["titulo"] and st != "apagada":
+        n, name = ia_minutes(_ia_now["falta"]), re.sub(r"(.{40}).+", r"\1…", _ia_now["titulo"])
+        st_es, st_en = f"Traduciendo «{name}»: faltan unos {n} min.", f"Translating “{name}”: about {n} min left."
+    else:
+        st_es, st_en = {
+            "lista": ("Lista. Traduce en esta PC, gratis y sin mandar nada a internet.", "Ready. It translates on this PC, for free, and nothing is sent online."),
+            "apagada": ("Apagada: se usa la traducción básica.", "Off: the basic translation is used."),
+            "basica": ("Esta PC no tiene memoria suficiente: se usa la traducción básica.", "This PC doesn't have enough memory: the basic translation is used."),
+            "lugar": (f"Falta lugar en el disco para bajar el traductor ({size} GB).", f"Not enough disk space to download the translator ({size} GB)."),
+            "bateria": (f"Cuando la PC esté enchufada baja el traductor ({size} GB).", f"The translator ({size} GB) will download once the PC is plugged in."),
+            "medida": (f"Espera una conexión sin límite de datos para bajar el traductor ({size} GB).", f"Waiting for an unmetered connection to download the translator ({size} GB)."),
+            "error": ("No pudo arrancar en esta PC: se usa la traducción básica.", "It couldn't start on this PC: the basic translation is used."),
+        }.get(st, (f"Va a bajar el traductor ({size} GB) en un rato.", f"The translator ({size} GB) will download shortly."))
+    return {"activa": ia_activa(), "estado": st, "trabajando": bool(_ia_now["titulo"]), "texto": {"es": st_es, "en": st_en}}
+
+
+def unmask_machine(d):
+    """El descargador completa los .es.srt y .en.srt que YouTube no trae con la traduccion rapida, y no se distinguen de los hechos
+    por una persona. Se reconocen traduciendo de nuevo unas pocas lineas: si sale lo mismo, los hizo el, y la IA los puede mejorar."""
+    if "maquina" in d:
+        return
+    d["maquina"], plain, t = [], lambda x: re.sub(r"\W+", "", x).lower(), tools()
+    for lang in ("es", "en"):
+        some = [c for c in d["cues"] if c.get(lang + "_src") == lang and len(HAN.findall(c["zh"])) >= 4]
+        some = some[::max(1, len(some) // 24)][:24]
+        if len(some) < 3:
+            continue
+        en = t["zh_en"].translate([c["zh"] for c in some], beam=1)
+        tries = [en] if lang == "en" else [t["en_es"].translate(en, beam=1), t["en_es"].translate([c["en"] or "-" for c in some], beam=1)]
+        if any(sum(plain(a) == plain(c[lang]) for a, c in zip(x, some)) >= len(some) / 2 for x in tries):
+            d["maquina"].append(lang)
+    for lang in d["maquina"]:
+        for c in d["cues"]:
+            if c.get(lang + "_src") == lang:
+                c[lang + "_src"] = "zh"
 
 
 # ---------------------------------------------------------------- Anki
@@ -1065,7 +1409,8 @@ def anki_enqueue(kind, vid, i):
 
 def build_job(kind, vid, i, conf):
     """Palabras candidatas del episodio, ordenadas por utilidad (nivel HSK, frecuencia)."""
-    d = get_data(kind, vid, i, True)
+    lang = idioma()
+    d = get_data(kind, vid, i, lang)
     if not d:
         return None
     t = tools()
@@ -1102,18 +1447,18 @@ def build_job(kind, vid, i, conf):
                 if g and "variant of" not in g and not g.startswith("CL:") and g not in meanings:
                     meanings.append(g)
         meanings = meanings[:4]
-        # la frase de ejemplo: preferir espanol humano y frases ni muy cortas ni muy largas (~12 caracteres)
+        # la frase de ejemplo: preferir la traduccion humana y frases ni muy cortas ni muy largas (~12 caracteres)
         def ex_rank(k):
             c = d["cues"][k]
             n = sum(1 for ch in c["zh"] if HAN.match(ch))  # cantidad de caracteres chinos
-            return (c["es_src"] != "es", not 5 <= n <= 25, abs(n - 12), k)
+            return (c.get(lang + "_src") != lang, not 5 <= n <= 25, abs(n - 12), k)
 
         ci = min(where[w], key=ex_rank)
         c = d["cues"][ci]
         ctx = html.escape(c["zh"]).replace(w, f"<b>{w}</b>", 1)
-        es_ctx = html.escape(c["es"])
-        if c["es_src"] != "es":
-            es_ctx += ' <span class="mt">(traducción automática)</span>'
+        es_ctx = html.escape(c[lang])
+        if c.get(lang + "_src") != lang:
+            es_ctx += f' <span class="mt">({"machine translation" if lang == "en" else "traducción automática"})</span>'
         mm, ss = divmod(c["a"] // 1000, 60)
         hh, mm = divmod(mm, 60)
         stamp = f"{hh}:{mm:02d}:{ss:02d}" if hh else f"{mm}:{ss:02d}"
@@ -1129,9 +1474,9 @@ def build_job(kind, vid, i, conf):
         })
         glosses.append(meanings)
     # significados al espanol; el ingles original queda debajo, mas chico
-    for wd, es_list in zip(words, translate_glosses(glosses)):
+    for wd, es_list in zip(words, translate_glosses(glosses) if lang == "es" else glosses):
         en = html.escape(wd.pop("en"))
-        wd["Significado"] = html.escape("; ".join(es_list)) + (f'<div class="en">{en}</div>' if en else "")
+        wd["Significado"] = html.escape("; ".join(es_list)) + (f'<div class="en">{en}</div>' if en and lang == "es" else "")
     slug = re.sub(r"[^0-9a-z]+", "_", deck.lower()).strip("_") or "video"
     return {
         "coleccion": anki_collection(conf),
@@ -1169,6 +1514,15 @@ def run_helper(job):
         return {"error": (err or ["sin salida"])[-1]}
 
 
+def anki_waits(vid, it):
+    """Si la IA todavia esta mejorando la traduccion, las tarjetas la esperan (a lo sumo 3 horas)."""
+    try:
+        old = time.time() - time.mktime(time.strptime(it["visto"], "%Y-%m-%d %H:%M")) > 3 * 3600
+        return not old and ia_activa() and ia.listo() and bool(ia_falta(get_data(it["kind"], vid, it["i"], idioma()), idioma()))
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def anki_run():
     conf = cfg()["anki"]
     if not conf["activo"]:
@@ -1184,6 +1538,8 @@ def anki_run():
         log(f"Anki: está abierto; agrego las palabras de {len(pend)} video(s) cuando lo cierres")
         return
     for vid, it in list(pend.items()):
+        if anki_waits(vid, it):
+            continue
         job = build_job(it["kind"], vid, it["i"], conf)
         res = run_helper(job) if job else {"agregadas": []}
         if res.get("error") == "bloqueada":
@@ -1792,7 +2148,7 @@ def load_audio(path):
 
 def whisper_transcribe(path):
     """Transcribe el audio en chino con Whisper large-v3 en la placa NVIDIA (o en el procesador si no hay)."""
-    with _whisper_lock:
+    with _whisper_lock, placa_libre():
         _cuda_dlls()
         os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
         from faster_whisper import WhisperModel
@@ -1814,6 +2170,10 @@ def whisper_transcribe(path):
             gc.collect()
         log(f"Whisper: {len(cues)} lineas en {time.time() - t0:.0f}s")
         return cues
+
+
+def side_sources(files, lang):
+    return [(f"archivo .{tag}.srt", lambda p=p: read_srt_file(p)) for tag, p in files.get(lang, [])]
 
 
 def yt_build_data(vid, info, files=None):
@@ -1840,12 +2200,13 @@ def yt_build_data(vid, info, files=None):
         parsed, origen = whisper_transcribe(path), "transcripción del audio (Whisper)"
     d = stage1_cues(parsed)
     d.update(src=f"youtube:{vid}", origen_chino=origen)
-    es_keys = [k for k in subs if k.lower().startswith("es")]
-    en_keys = [k for k in subs if k.lower().startswith("en")]
-    side = lambda lang: [(f"archivo .{tag}.srt", lambda p=p: read_srt_file(p)) for tag, p in files.get(lang, [])]
-    fill_spanish(d, side("es") + [(f"YouTube {k}", lambda k=k: yt_fetch_track(info, k)) for k in es_keys],
-                 lambda: side("en") + [(f"YouTube {k}", lambda k=k: yt_fetch_track(info, k)) for k in en_keys])
+    tracks = lambda lang: side_sources(files, lang) + [(f"YouTube {k}", lambda k=k: yt_fetch_track(info, k))
+                                                       for k in subs if k.lower().startswith(lang)]
+    human_english(d, lambda: tracks("en"))  # aunque ya haya espanol: despues no se le vuelve a preguntar a YouTube
+    fill_spanish(d, tracks("es"), lambda: [])
+    unmask_machine(d)
     write_json(yt_data_path(vid), d)
+    _ia_wake.set()
     log(f"YouTube {vid}: chino de {origen}, español {d['es_info']['lineas']} ({time.time() - t0:.0f}s)")
     return d
 
@@ -1904,6 +2265,19 @@ def yt_get_data(vid):
         return None
     (yt_process_local if e.get("local") else yt_process)(vid)
     return read_json(yt_data_path(vid))
+
+
+def yt_english(vid):
+    """Los datos del video, tambien en ingles (se arma la primera vez que alguien lo pide)."""
+    d = yt_get_data(vid)
+    if d and not d.get("en_done"):
+        with klock(("yt", vid)):
+            d = read_json(yt_data_path(vid))
+            if not d.get("en_done"):
+                fill_english(d, lambda: side_sources(entry_subs(yt_db().get(vid) or {}), "en"))
+                write_json(yt_data_path(vid), d)
+                _ia_wake.set()
+    return d
 
 
 def yt_sync_playlist():
@@ -2123,13 +2497,17 @@ _streams = {"abiertos": 0, "ultimo": 0.0}
 _streams_lock = threading.Lock()
 
 
+def watching():
+    return _streams["abiertos"] > 0 or time.time() - _streams["ultimo"] < 120
+
+
 def status():
     """Lo usa equipo.py antes de publicar: reiniciar el addon corta el video que se este viendo desde la PC."""
     vids = [e for e in yt_db().values() if not e.get("borrado")]
     return {"version": VERSION, "desde": STARTED,
             "procesando": [e.get("titulo") or e["id"] for e in vids if e.get("estado") in ("descargando", "subtitulos")],
             "en_cola": sum(e.get("estado") == "en cola" for e in vids),
-            "viendo": _streams["abiertos"] > 0 or time.time() - _streams["ultimo"] < 120}
+            "viendo": watching(), "idioma": idioma(), "ia": ia_estado()}
 
 
 # asi se presentan curl, Invoke-WebRequest y Python: alguien probando el addon, no la tele mirando un video
@@ -2350,19 +2728,19 @@ class H(BaseHTTPRequestHandler):
                     prewarm(kind, vid)
                     subs.append({
                         "id": key,
-                        "url": f"{self.base()}/{key}/srt/{kind}/{urllib.parse.quote(vid)}/{i}.srt?v={VERSION}",
+                        "url": f"{self.base()}/{key}/srt/{kind}/{urllib.parse.quote(vid)}/{i}.srt?{srt_query(key)}",
                         "lang": LANG,
                     })
                 return self.send(200, json.dumps({"subtitles": subs, "cacheMaxAge": 600}, ensure_ascii=False))
             m = re.fullmatch(r"/srt/(movie|series)/([^/]+)/(\d+)\.srt", rest)
             if m:
-                kind, vid, i = m.group(1), urllib.parse.unquote(m.group(2)), int(m.group(3))
-                d = get_data(kind, vid, i, mode["es"])
+                kind, vid, i, lang = m.group(1), urllib.parse.unquote(m.group(2)), int(m.group(3)), idioma()
+                d = prepare(kind, vid, i, 0) if mode["es"] else get_data(kind, vid, i)
                 if not d:
                     return self.send(404, "no hay subtitulos en chino", "text/plain; charset=utf-8")
                 if not DE_PRUEBA.search(self.headers.get("User-Agent") or ""):
                     anki_enqueue(kind, vid, i)
-                return self.send(200, render(d, mode), "application/x-subrip; charset=utf-8")
+                return self.send(200, render(d, mode, lang, ia_notice(d, lang) if mode["es"] else ""), "application/x-subrip; charset=utf-8")
             self.send(404, '{"error":"not found"}')
         except ConnectionError:
             pass  # la tele cerro la conexion antes de recibir la respuesta
@@ -2425,5 +2803,6 @@ if __name__ == "__main__":
         threading.Thread(target=yt_worker, daemon=True).start()
         _yt_wake.set()  # revisar videos de YouTube pendientes y la playlist
         threading.Thread(target=local_scanner, daemon=True).start()  # videos que pongas en tu carpeta
+        threading.Thread(target=ia_worker, daemon=True).start()
     log(f"Addon v{VERSION} escuchando en http://127.0.0.1:{PORT}/manifest.json")
     servidor.serve_forever()

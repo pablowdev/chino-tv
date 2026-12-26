@@ -186,6 +186,8 @@ code { background: rgba(255,255,255,0.08); padding: 2px 6px; border-radius: 6px;
 
 .feat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 26px; }
 .feat-ico { font-size: 1.5rem; margin-bottom: 8px; }
+.feat-wide { grid-column: 1 / -1; display: flex; gap: 16px; align-items: flex-start; }
+.feat-wide .feat-ico { margin: 0; }
 
 /* FAQ */
 .faq-wrap { max-width: 760px; }

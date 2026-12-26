@@ -135,7 +135,12 @@
       tvSimpleSteps: "Abrí Stremio con tu cuenta iniciada (la misma de tu tele) y tocá el botón de abajo. Instala los 4 modos de subtítulos y tu fila «Chino TV» de una sola vez:",
       tvPillRow: "🎬 Tu fila «Chino TV»",
       tvPrimaryBtn: "📺 Instalar Chino TV en Stremio",
-      tvOrderNote: "En la tele, en Subtítulos, son cuatro renglones seguidos: «Chinotri» (los 3 juntos), «Chinopin» (chino y pinyin), «Chinoesp» (chino y español) y «Chino» (solo chino). En tus videos, Chinotri se pone solo: es el renglón «English».",
+      tvOrderNote: "En la tele, en Subtítulos, son cuatro renglones seguidos: «Chinotri» (los 3 juntos), «Chinopin» (chino y pinyin), {x} y «Chino» (solo chino). En tus videos, Chinotri se pone solo: es el renglón «English».",
+      tvOrderEs: "«Chinoesp» (chino y español)",
+      tvOrderEn: "«Chinoeng» (chino e inglés)",
+      tvLangLabel: "Traducción en la tele y en Anki",
+      tvLangSaved: "Listo. En la tele, salí del video y volvé a entrar.",
+      iaLabel: "Traducir con inteligencia artificial en la PC",
       tvAddrTemp: "Ojo: esta dirección cambia cada vez que se reinicia Chino TV en tu PC. Si la tele deja de encontrar el addon, volvé a instalarlo desde acá.",
       tvAddrLocal: "Este enlace sirve solo para Stremio en esta PC. Para la tele, usá «Conectar Stremio en la TV» en la ventana de Chino TV.",
       tvLibSettings: "Ajustes de tu biblioteca (carpeta y playlist automática)",
@@ -300,7 +305,12 @@
       tvSimpleSteps: "Open Stremio signed into your account (same one as your TV) and click below. It installs all 4 subtitle modes and your “Chino TV” video row all at once:",
       tvPillRow: "🎬 Your “Chino TV” row",
       tvPrimaryBtn: "📺 Install Chino TV in Stremio",
-      tvOrderNote: "On your TV, under Subtitles, they are four entries in a row: “Chinotri” (all three lines), “Chinopin” (Chinese and pinyin), “Chinoesp” (Chinese and Spanish) and “Chino” (Chinese only). In your own videos, Chinotri turns on by itself: it is the “English” entry.",
+      tvOrderNote: "On your TV, under Subtitles, they are four entries in a row: “Chinotri” (all three lines), “Chinopin” (Chinese and pinyin), {x} and “Chino” (Chinese only). In your own videos, Chinotri turns on by itself: it is the “English” entry.",
+      tvOrderEs: "“Chinoesp” (Chinese and Spanish)",
+      tvOrderEn: "“Chinoeng” (Chinese and English)",
+      tvLangLabel: "Translation on TV and in Anki",
+      tvLangSaved: "Done. On your TV, leave the video and open it again.",
+      iaLabel: "Translate with AI on the PC",
       tvAddrTemp: "Heads up: this address changes every time Chino TV restarts on your PC. If your TV stops finding the addon, install it again from here.",
       tvAddrLocal: "This link only works for Stremio on this PC. For your TV, use “Conectar Stremio en la TV” in the Chino TV window.",
       tvLibSettings: "Library settings (folder & auto playlist)",
@@ -789,6 +799,32 @@
       const key = { temporal: "tvAddrTemp", esta_pc: "tvAddrLocal" }[primary.direccion];
       note.textContent = key ? t(key) : "";
       note.style.display = key ? "block" : "none";
+    }
+    renderTranslation(data);
+  }
+
+  // Idioma de la traducción en la tele y traductor con IA: son ajustes de la PC, valen para todos los dispositivos
+  function renderTranslation(data) {
+    const en = data.idioma_traduccion === "en";
+    document.querySelectorAll("#tvLangSwitch .seg-btn").forEach((b) => b.classList.toggle("active", (b.dataset.tvLang === "en") === en));
+    $("tvPillAll").textContent = `中文 + Pinyin + ${en ? "English" : "Español"}`;
+    $("tvPillTrans").textContent = `中文 + ${en ? "English" : "Español"}`;
+    $("tvOrderNote").textContent = t("tvOrderNote").replace("{x}", t(en ? "tvOrderEn" : "tvOrderEs"));
+    if (data.ia) {
+      $("iaToggle").checked = data.ia.activa;
+      $("iaStatus").textContent = data.ia.texto[state.uiLang] || data.ia.texto.es;
+    }
+  }
+
+  async function saveTranslation(change) {
+    try {
+      const res = await apiPost("/api/web/settings", change);
+      Object.assign(state.overview || {}, { idioma_traduccion: res.idioma_traduccion, ia: res.ia });
+      renderTranslation(res);
+      if (change.idioma_traduccion) showToast(t("tvLangSaved"));
+    } catch (e) {
+      showToast(e.message);
+      if (state.overview) renderTranslation(state.overview);
     }
   }
 
@@ -1923,6 +1959,11 @@
     });
 
     $("openTvModalBtn").addEventListener("click", () => { $("tvModal").style.display = "flex"; });
+    $("tvLangSwitch").addEventListener("click", (e) => {
+      const btn = e.target.closest(".seg-btn");
+      if (btn) saveTranslation({ idioma_traduccion: btn.dataset.tvLang });
+    });
+    $("iaToggle").addEventListener("change", (e) => saveTranslation({ traductor_ia: e.target.checked }));
 
     document.querySelectorAll("[data-close-modal]").forEach((btn) => {
       btn.addEventListener("click", () => { $(btn.dataset.closeModal).style.display = "none"; });

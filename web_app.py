@@ -60,8 +60,6 @@ _gloss_cache = {}
 _gloss_lock = threading.Lock()
 _vocab_locks = {}
 _vocab_locks_guard = threading.Lock()
-_en_locks = {}
-_en_locks_guard = threading.Lock()
 
 APKG_FIELDS = ["Hanzi", "Pinyin", "Significado", "HSK", "Contexto", "ContextoPinyin", "ContextoEs", "Fuente"]
 APKG_QFMT = """<div class="hanzi">{{Hanzi}}</div>
@@ -114,103 +112,11 @@ def _vocab_lock(vid):
         return _vocab_locks.setdefault(vid, threading.Lock())
 
 
-def _en_lock(vid):
-    with _en_locks_guard:
-        return _en_locks.setdefault(vid, threading.Lock())
-
-
-def _mt_zh_to_en(srv, lines):
-    """Traduce lineas chinas al ingles usando el modelo local Argos zh->en."""
-    t = srv.tools()
-    pieces, owner = [], []
-    for i, line in enumerate(lines):
-        for p in srv.SPLIT_ZH.split(line or ""):
-            if p and p.strip():
-                pieces.append(p.strip())
-                owner.append(i)
-    if not pieces:
-        return [""] * len(lines)
-    try:
-        en_tr = t["zh_en"].translate(pieces)
-    except Exception as e:
-        srv.log("traduccion zh->en fallo:", repr(e))
-        en_tr = [""] * len(pieces)
-    out = [[] for _ in lines]
-    for i, s in zip(owner, en_tr):
-        if s:
-            out[i].append(s)
-    return [" ".join(x) for x in out]
-
-
-def english_cues_for_video(srv, vid, d, compute=True):
-    """Devuelve (lista_en, lista_src) alineada con d['cues'] desde .en.srt o Argos local zh->en."""
-    cues = d.get("cues") or []
-    n = len(cues)
-    if not n:
-        return [], []
-    data_path = srv.yt_data_path(vid)
-    src_mtime = int(os.path.getmtime(data_path)) if os.path.exists(data_path) else 0
-    vp = srv.yt_video_path(vid)
-    side_sig = srv.sidecar_signature(vp) if vp else []
-    cache_path = os.path.join(srv.CACHE, f"en_{vid}_v{srv.DATA_VERSION}.json")
-
-    cached = srv.read_json(cache_path)
-    if (
-        cached
-        and cached.get("src_mtime") == src_mtime
-        and cached.get("side_sig") == side_sig
-        and len(cached.get("en") or []) == n
-    ):
-        return cached["en"], cached.get("src") or [""] * n
-
-    if not compute:
-        # Solo lo que ya vino embebido en los cues (sin bloquear)
-        existing = [c.get("en") or "" for c in cues]
-        if any(existing):
-            return existing, ["en" if x else "" for x in existing]
+def english_lines(d):
+    """(ingles de cada linea, de donde salio cada una), o (None, None) si todavia no se preparo."""
+    if not d or not d.get("en_done"):
         return None, None
-
-    with _en_lock(vid):
-        cached = srv.read_json(cache_path)
-        if (
-            cached
-            and cached.get("src_mtime") == src_mtime
-            and cached.get("side_sig") == side_sig
-            and len(cached.get("en") or []) == n
-        ):
-            return cached["en"], cached.get("src") or [""] * n
-
-        en = [c.get("en") or "" for c in cues]
-        src = ["en" if x else "" for x in en]
-
-        # 1) Subtitulo .en.srt al lado del video (instantaneo y humano/descargador)
-        if vp and not all(en[i] for i in range(n) if cues[i].get("py")):
-            side_en = [
-                (f"archivo .{tag}.srt", lambda p=p: srv.read_srt_file(p))
-                for tag, p in (srv.entry_subs(srv.yt_db().get(vid) or {"archivo": vp}).get("en") or [])
-            ]
-            if side_en:
-                texts, _inf = srv._first_aligned(cues, side_en, "inglés")
-                if texts:
-                    for i, txt in enumerate(texts):
-                        if txt and not en[i]:
-                            en[i], src[i] = txt, "en"
-
-        # 2) Traduccion local zh -> en para las lineas que falten
-        todo = [i for i in range(n) if not en[i] and cues[i].get("py")]
-        if todo:
-            for i, txt in zip(todo, _mt_zh_to_en(srv, [cues[i]["zh"] for i in todo])):
-                if txt:
-                    en[i], src[i] = txt, "zh"
-
-        srv.write_json(cache_path, {
-            "v": srv.DATA_VERSION,
-            "src_mtime": src_mtime,
-            "side_sig": side_sig,
-            "en": en,
-            "src": src,
-        })
-        return en, src
+    return [c.get("en") or "" for c in d["cues"]], [c.get("en_src") or "" for c in d["cues"]]
 
 
 def safe_filename(name, fallback="video", max_len=80):
@@ -319,6 +225,12 @@ def set_access_password(datos_dir, password, active=True, pedir_en_local=None):
     conf["seguridad"] = seg
     _write_config_file(datos_dir, conf)
     return seg
+
+
+def save_settings(datos_dir, cambios):
+    """Cambia ajustes sueltos sin perder lo demas; si config.json no se puede leer, no lo toca."""
+    with _claves_lock:
+        _write_config_file(datos_dir, {**_read_config_file(datos_dir), **cambios})
 
 
 def set_security_enabled(datos_dir, active):
@@ -672,12 +584,18 @@ def _anki_done_ids(srv):
 # 4 empiezan igual para salir seguidos: con nombres sueltos (v2.8.6) quedaban desparramados entre los demás idiomas.
 # Cada uno tiene que ser una sola palabra de 5 a 8 letras, sin tilde, ñ ni números: con espacios o guiones se vería mejor, pero
 # Stremio toma a todos esos códigos por el mismo idioma y deja uno solo.
-STREMIO_ANDROID_LANGS = {"completo": "chinotri", "pinyin": "chinopin", "espanol": "chinoesp", "hanzi": "chino"}
+STREMIO_ANDROID_LANGS = {
+    "es": {"completo": "chinotri", "pinyin": "chinopin", "espanol": "chinoesp", "hanzi": "chino"},
+    "en": {"completo": "chinotri", "pinyin": "chinopin", "espanol": "chinoeng", "hanzi": "chino"},  # con la traduccion en ingles
+}
 # Stremio para Android arranca con los subtítulos apagados y prende uno solo: el que recuerda de ese video o el primero que
 # coincida con el idioma de sus ajustes (de fábrica, inglés). Un addon no puede pedir que se prenda el suyo, así que en los
 # videos propios «Chinotri» va también con ese idioma. En películas y series no: ahí hay subtítulos en inglés de verdad.
 STREMIO_START_LANG = "eng"  # se cambia (o se saca, con "") en config.json -> "idioma_tele"
-STREMIO_ANDROID_HELP = "«Chinotri» (los 3 juntos), «Chinopin» (chino y pinyin), «Chinoesp» (chino y español) y «Chino» (solo chino)"
+STREMIO_ANDROID_HELP = {
+    "es": "«Chinotri» (los 3 juntos), «Chinopin» (chino y pinyin), «Chinoesp» (chino y español) y «Chino» (solo chino)",
+    "en": "«Chinotri» (los 3 juntos), «Chinopin» (chino y pinyin), «Chinoeng» (chino e inglés) y «Chino» (solo chino)",
+}
 
 
 STREMIO_NOTES = {
@@ -717,6 +635,7 @@ def _stremio_install_page(srv, base, is_remote=False):
     primary = _stremio_addons(srv, base, is_remote)[0]
     aviso = STREMIO_NOTES.get(primary["direccion"], "")
     aviso = f'<p class="note" style="color:#e3b341">{html.escape(aviso)}</p>' if aviso else ""
+    lengua = {"es": "Español", "en": "English"}[srv.idioma()]
     return f"""<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0b0f17">
@@ -737,14 +656,14 @@ p{{color:#93a1b8;line-height:1.5;font-size:.94rem;margin:8px 0 14px}}
 <div class="brand"><div class="mark">中</div><h1>Conectar Chino TV con Stremio</h1></div>
 <p>Asegurate de tener tu sesión de Stremio iniciada (la misma de tu tele) y tocá el botón de abajo. Instala todo junto de una sola vez:</p>
 <div class="tags">
-  <span class="tag">中文 + Pinyin + Español</span>
+  <span class="tag">中文 + Pinyin + {lengua}</span>
   <span class="tag">中文 + Pinyin</span>
-  <span class="tag">中文 + Español</span>
+  <span class="tag">中文 + {lengua}</span>
   <span class="tag">中文 solo</span>
   <span class="tag">🎬 Tu fila «Chino TV»</span>
 </div>
 <a class="btn" href="{html.escape(primary["install_url"])}">📺 Instalar Chino TV en Stremio</a>
-<p class="note">En la tele, en Subtítulos, son cuatro renglones seguidos: {STREMIO_ANDROID_HELP}. En tus videos, Chinotri se pone solo: es el renglón «English».</p>
+<p class="note">En la tele, en Subtítulos, son cuatro renglones seguidos: {STREMIO_ANDROID_HELP[srv.idioma()]}. En tus videos, Chinotri se pone solo: es el renglón «English».</p>
 {aviso}
 </div></body></html>"""
 
@@ -788,12 +707,12 @@ def _handle_stremio_allinone(handler, srv, path):
             android = not handler.headers.get("Origin")
             srv.log("Stremio pide subtítulos desde", "Android" if android else "PC o web", "-", (handler.headers.get("User-Agent") or "sin nombre")[:80])
             for key in ("completo", "pinyin", "espanol", "hanzi"):
-                mode = srv.MODES[key]
+                name = srv.mode_name(key)
                 subs.append({
-                    "id": mode["name"],
-                    "url": f"{handler.base()}/{key}/srt/{kind}/{qvid}/{i}.srt?v={srv.VERSION}",
-                    "lang": STREMIO_ANDROID_LANGS[key] if android else srv.LANG,
-                    "label": mode["name"],
+                    "id": name,
+                    "url": f"{handler.base()}/{key}/srt/{kind}/{qvid}/{i}.srt?{srv.srt_query(key)}",
+                    "lang": STREMIO_ANDROID_LANGS[srv.idioma()][key] if android else srv.LANG,
+                    "label": name,
                 })
             start = srv.cfg().get("idioma_tele", STREMIO_START_LANG)
             if android and start and vid.startswith(srv.YT_PREFIX):  # en los videos propios, Chinotri se pone solo
@@ -861,6 +780,8 @@ def overview_data(srv, base, is_remote=False):
         "anki_activo": bool(conf.get("anki", {}).get("activo", True)),
         "seguridad_activa": security_active(srv),
         "stremio_addons": _stremio_addons(srv, base, is_remote),
+        "idioma_traduccion": srv.idioma(),
+        "ia": srv.ia_estado(),
         "downloader": downloader_status(),
         "videos": [_serialize_video(srv, e, anki_done, anki_pend) for e in vids],
     }
@@ -877,8 +798,10 @@ def video_playback_data(srv, vid, want_en=False):
     cues = []
     has_en = False
     if ready:
-        en_list, en_src_list = english_cues_for_video(srv, vid, d, compute=want_en)
-        has_en = bool(en_list and any(en_list))
+        if want_en:
+            d = srv.yt_english(vid)
+        en_list, en_src_list = english_lines(d)
+        has_en = bool(en_list)
         for idx, c in enumerate(d["cues"]):
             cues.append({
                 "i": idx,
@@ -889,8 +812,8 @@ def video_playback_data(srv, vid, want_en=False):
                 "pyc_html": pyc_to_span_html(c.get("pyc") or "", c.get("py") or ""),
                 "es": c.get("es") or "",
                 "es_src": c.get("es_src") or "",
-                "en": (en_list[idx] if en_list and idx < len(en_list) else (c.get("en") or "")),
-                "en_src": (en_src_list[idx] if en_src_list and idx < len(en_src_list) else ""),
+                "en": en_list[idx] if has_en else "",
+                "en_src": en_src_list[idx] if has_en else "",
             })
     else:
         srv._yt_wake.set()
@@ -988,6 +911,8 @@ def video_vocab_data(srv, vid, hsk_max=6, limit=120, want_en=False):
     d = srv.read_json(data_path)
     if not d or d.get("v") != srv.DATA_VERSION or not d.get("cues"):
         return {"video_id": vid, "titulo": e.get("titulo") or vid, "ready": False, "palabras": [], "total": 0}
+    if want_en:
+        d = srv.yt_english(vid)
 
     src_mtime = int(os.path.getmtime(data_path)) if os.path.exists(data_path) else 0
     cache_path = os.path.join(srv.CACHE, f"vocab_{vid}_v{srv.DATA_VERSION}.json")
@@ -1041,7 +966,7 @@ def video_vocab_data(srv, vid, hsk_max=6, limit=120, want_en=False):
                     "contexto_es": c.get("es") or "",
                     "contexto_en": c.get("en") or "",
                     "es_auto": c.get("es_src") != "es",
-                    "en_auto": False,
+                    "en_auto": c.get("en_src") != "en",
                     "tiempo_ms": int(c.get("a") or 0),
                     "tiempo_str": fmt_mmss(c.get("a") or 0),
                 })
@@ -1060,17 +985,6 @@ def video_vocab_data(srv, vid, hsk_max=6, limit=120, want_en=False):
             srv.write_json(cache_path, cached)
 
     all_words = [dict(w) for w in (cached.get("palabras") or [])]
-    en_list, en_src_list = english_cues_for_video(srv, vid, d, compute=want_en)
-    if en_list:
-        cues = d.get("cues") or []
-        by_time = {int(c.get("a") or 0): i for i, c in enumerate(cues)}
-        for w in all_words:
-            ci = w.get("cue_i")
-            if ci is None:
-                ci = by_time.get(int(w.get("tiempo_ms") or 0))
-            if ci is not None and 0 <= ci < len(en_list):
-                w["contexto_en"] = en_list[ci] or ""
-                w["en_auto"] = bool(en_src_list and ci < len(en_src_list) and en_src_list[ci] != "en")
     filtered = [w for w in all_words if int(w.get("nivel") or 9) <= hsk_max][:limit]
     counts_by_level = {}
     for w in all_words:
@@ -1421,7 +1335,7 @@ def handle_get(handler, srv, path):
         if not d or d.get("v") != srv.DATA_VERSION or not d.get("cues"):
             handler.send(404, '{"error":"Subtítulos todavía no listos"}')
             return True
-        en_list, en_src = english_cues_for_video(srv, vid, d, compute=True)
+        en_list, en_src = english_lines(srv.yt_english(vid))
         handler.send_json({"video_id": vid, "ready": True, "en": en_list or [], "src": en_src or []})
         return True
 
@@ -1468,18 +1382,15 @@ def handle_get(handler, srv, path):
             handler.send(404, '{"error":"Subtítulos todavía no listos"}')
             return True
         mode = srv.MODES[mode_key]
-        en_list = None
         if lang == "en" and mode["es"]:
-            en_list, _ = english_cues_for_video(srv, vid, d, compute=True)
+            d = srv.yt_english(vid)
         blocks = []
         for idx, c in enumerate(d["cues"]):
             lines = [c["zh"]]
             if mode["py"] and c.get("py"):
                 lines.append(c["pyc"] if colores else c["py"])
-            if mode["es"]:
-                tr_line = (en_list[idx] if en_list and idx < len(en_list) else "") if lang == "en" else (c.get("es") or "")
-                if tr_line:
-                    lines.append(tr_line)
+            if mode["es"] and c.get(lang):
+                lines.append(c[lang])
             blocks.append(f"{idx + 1}\n{srv.fmt_time(c['a'])} --> {srv.fmt_time(c['b'])}\n" + "\n".join(lines) + "\n")
         srt_text = "\n".join(blocks)
         lang_tag = f".{lang}" if mode["es"] else ""
@@ -1774,6 +1685,17 @@ def handle_post(handler, srv, path):
             return True
         srv.yt_delete(vid)
         handler.send_json({"ok": True})
+        return True
+
+    if path == "/api/web/settings":  # el idioma de la traduccion en la tele y la traduccion con IA
+        cambios = {}
+        if body.get("idioma_traduccion") in ("es", "en"):
+            cambios["idioma_traduccion"] = body["idioma_traduccion"]
+        if isinstance(body.get("traductor_ia"), bool):
+            cambios["traductor_ia"] = body["traductor_ia"]
+        if cambios:
+            srv.guardar_ajustes(cambios)
+        handler.send_json({"ok": True, "idioma_traduccion": srv.idioma(), "ia": srv.ia_estado()})
         return True
 
     if path == "/api/web/playlist":

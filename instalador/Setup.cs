@@ -513,6 +513,7 @@ namespace ChinoTVSetup
             try
             {
                 Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\ChinoTV", false);
+                Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\AppUserModelId\ChinoTV.ControlPanel.App", false);
             }
             catch { }
 

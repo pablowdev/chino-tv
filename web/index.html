@@ -7,7 +7,7 @@
   <title>Chino TV · Aprender mandarín mirando videos</title>
   <link rel="manifest" href="/youtube/app.webmanifest">
   <link rel="icon" href="/youtube/icono-192.png" type="image/png">
-  <link rel="stylesheet" href="/app/styles.css?v=16">
+  <link rel="stylesheet" href="/app/styles.css?v=17">
 </head>
 <body>
   <!-- ==================== PANTALLA DE ACCESO CON CLAVE ==================== -->
@@ -378,15 +378,30 @@
       <div class="stremio-hero-box">
         <p class="small" style="margin:0 0 10px;" data-i18n="tvSimpleSteps">Abrí Stremio con tu cuenta iniciada (la misma de tu tele) y tocá el botón de abajo. Instala los 4 modos de subtítulos y tu fila «Chino TV» de una sola vez:</p>
         <div class="stremio-pills">
-          <span class="stremio-pill">中文 + Pinyin + Español</span>
+          <span class="stremio-pill" id="tvPillAll">中文 + Pinyin + Español</span>
           <span class="stremio-pill">中文 + Pinyin</span>
-          <span class="stremio-pill">中文 + Español</span>
+          <span class="stremio-pill" id="tvPillTrans">中文 + Español</span>
           <span class="stremio-pill">中文 solo</span>
           <span class="stremio-pill" data-i18n="tvPillRow">🎬 Tu fila «Chino TV»</span>
         </div>
         <a id="stremioPrimaryBtn" class="btn btn-primary btn-block" href="#" target="_blank" rel="noopener" data-i18n="tvPrimaryBtn">📺 Instalar Chino TV en Stremio</a>
-        <p class="muted tiny" style="margin:10px 0 0; text-align:center;" data-i18n="tvOrderNote">En la tele, en Subtítulos, son cuatro renglones seguidos: «Chinotri» (los 3 juntos), «Chinopin» (chino y pinyin), «Chinoesp» (chino y español) y «Chino» (solo chino). En tus videos, Chinotri se pone solo: es el renglón «English».</p>
+        <p class="muted tiny" style="margin:10px 0 0; text-align:center;" id="tvOrderNote">En la tele, en Subtítulos, son cuatro renglones seguidos: «Chinotri» (los 3 juntos), «Chinopin» (chino y pinyin), «Chinoesp» (chino y español) y «Chino» (solo chino). En tus videos, Chinotri se pone solo: es el renglón «English».</p>
         <p class="tiny" id="stremioAddrNote" style="display:none; margin:8px 0 0; text-align:center; color:#e3b341;"></p>
+      </div>
+
+      <div class="tv-settings">
+        <div class="row-between">
+          <span class="small" data-i18n="tvLangLabel">Traducción en la tele y en Anki</span>
+          <div class="segmented" id="tvLangSwitch" role="group" aria-label="TV translation language">
+            <button type="button" class="seg-btn active" data-tv-lang="es">Español</button>
+            <button type="button" class="seg-btn" data-tv-lang="en">English</button>
+          </div>
+        </div>
+        <label class="row-between tv-ia">
+          <span class="small" data-i18n="iaLabel">Traducir con inteligencia artificial en la PC</span>
+          <input type="checkbox" id="iaToggle" checked>
+        </label>
+        <p class="muted tiny" id="iaStatus" style="margin:4px 0 0;"></p>
       </div>
 
       <details class="modal-details">
@@ -408,7 +423,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="/app/offline.js?v=16"></script>
-  <script src="/app/app.js?v=16"></script>
+  <script src="/app/offline.js?v=17"></script>
+  <script src="/app/app.js?v=17"></script>
 </body>
 </html>

@@ -37,6 +37,7 @@ DATOS = Path(os.environ.get("CHINOTV_DATOS") or str(HERE))
 ADDON_PORT = int(os.environ.get("PORT", "7010"))
 DL_PORT = int(os.environ.get("CHINOTV_DL_PORT", "8766"))
 
+TRANSLATION_LANGS = {"Español": "es", "Inglés": "en"}
 COOKIE_LABELS = [
     "Firefox (sesión del navegador)",
     "Chrome (sesión del navegador)",
@@ -69,16 +70,28 @@ UPDATE_IDLE_S = 5 * 60  # con la ventana abierta, cuanto tiene que llevar la PC 
 FIXED_MAX_FAILURES = 3  # avisos fallidos a la direccion fija antes de ofrecer la del tunel, que cambia
 WM_CLOSE = 0x0010
 SW_RESTORE = 9
+APP_ID = "ChinoTV.ControlPanel.App"
+APP_NAMES_KEY = "Software\\Classes\\AppUserModelId\\"
 PANEL_MUTEX_NAME = "Local\\ChinoTV_ControlPanel_SingleInstance"
 _MUTEX_HANDLE = None
 
 
 def set_app_user_model_id() -> None:
-    """Asigna AppUserModelID propio para que la barra de tareas muestre el ícono de Chino TV."""
+    """Le dice a Windows que esto es Chino TV: ícono propio en la barra de tareas y nombre en las notificaciones."""
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ChinoTV.ControlPanel.App")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+        register_app_name(APP_ID)
     except Exception:
         pass
+
+
+def register_app_name(app_id: str) -> None:
+    """Sin este nombre anotado, Windows encabeza las notificaciones con el identificador («ChinoTV.ControlPanel.App»)."""
+    import winreg
+
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, APP_NAMES_KEY + app_id) as key:
+        winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "Chino TV")
+        winreg.SetValueEx(key, "IconUri", 0, winreg.REG_SZ, str(HERE / "instalador" / "chino-tv.ico"))
 
 
 def find_existing_panel_hwnds() -> list[int]:
@@ -444,6 +457,9 @@ class ChinoTVPanel:
         self.cookie_var = tk.StringVar(value=self._load_cookie_mode())
         self.folder_var = tk.StringVar(value=default_videos_folder())
         self.autostart_var = tk.BooleanVar(value=tray_helper.is_autostart_enabled())
+        self.lang_var = tk.StringVar(value="Español")
+        self.ia_var = tk.BooleanVar(value=True)
+        self.ia_text_var = tk.StringVar(value="")
         self.url_var = tk.StringVar(value="")
         self.qr_caption_var = tk.StringVar(value="Preparando código QR para tu celular...")
 
@@ -684,24 +700,26 @@ class ChinoTVPanel:
         self._btn(left, "📺 Conectar Stremio en la TV", self._open_stremio_dialog, bg=CARD_2, pady=6).pack(fill=tk.X)
 
         # Right column: QR & Phone access
+        right_col = tk.Frame(body, bg=BG)
+        right_col.grid(row=0, column=1, sticky="nsew", padx=(self._s(10), 0))
         right = tk.Frame(
-            body, bg=CARD, highlightbackground=BORDER, highlightthickness=1,
-            padx=self._s(16), pady=self._s(14),
+            right_col, bg=CARD, highlightbackground=BORDER, highlightthickness=1,
+            padx=self._s(16), pady=self._s(10),
         )
-        right.grid(row=0, column=1, sticky="nsew", padx=(self._s(10), 0))
+        right.pack(fill=tk.BOTH, expand=True)
 
-        tk.Label(right, text="Conectar tu celular", bg=CARD, fg=TEXT, font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(0, self._s(10)))
+        tk.Label(right, text="Conectar tu celular", bg=CARD, fg=TEXT, font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(0, self._s(6)))
 
-        qr_px = self._s(204)
+        qr_px = self._s(192)
         qr_frame = tk.Frame(right, bg="#ffffff", padx=4, pady=4)
-        qr_frame.pack(pady=(self._s(2), self._s(10)))
+        qr_frame.pack(pady=(0, self._s(6)))
         self.qr_canvas = tk.Canvas(qr_frame, width=qr_px, height=qr_px, bg="#ffffff", highlightthickness=0)
         self.qr_canvas.pack()
 
         tk.Label(
             right, textvariable=self.qr_caption_var, bg=CARD, fg=MUTED,
             font=("Segoe UI", 9), wraplength=self._s(340), justify="center",
-        ).pack(pady=(0, self._s(10)))
+        ).pack(pady=(0, self._s(6)))
 
         action_row = tk.Frame(right, bg=CARD)
         action_row.pack(fill=tk.X, pady=(0, self._s(8)))
@@ -726,6 +744,33 @@ class ChinoTVPanel:
             text="Escaneá el QR desde la app de Android o la cámara del celular.\nAl cerrar esta ventana, Chino TV sigue activo en el ícono 中 junto al reloj.",
             bg=CARD, fg=MUTED, font=("Segoe UI", 8), wraplength=self._s(340), justify="center",
         ).pack(side=tk.BOTTOM, pady=(self._s(6), 0))
+
+        # Traducción: idioma en la tele e inteligencia artificial. Los ajustes los guarda el addon, que es el que traduce
+        trans = tk.Frame(
+            right_col, bg=CARD, highlightbackground=BORDER, highlightthickness=1,
+            padx=self._s(16), pady=self._s(8),
+        )
+        trans.pack(fill=tk.X, pady=(self._s(8), 0))
+        lang_row = tk.Frame(trans, bg=CARD)
+        lang_row.pack(fill=tk.X)
+        tk.Label(lang_row, text="Traducción en la tele y en Anki", bg=CARD, fg=TEXT, font=("Segoe UI", 9)).pack(side=tk.LEFT)
+        lang_cb = ttk.Combobox(
+            lang_row, textvariable=self.lang_var, values=list(TRANSLATION_LANGS), state="readonly", width=9, style="Dark.TCombobox",
+        )
+        lang_cb.pack(side=tk.RIGHT)
+        lang_cb.bind("<<ComboboxSelected>>", lambda _e: self._save_translation(idioma_traduccion=TRANSLATION_LANGS[self.lang_var.get()]))
+        tk.Checkbutton(
+            trans,
+            text="Traducir con inteligencia artificial en esta PC",
+            variable=self.ia_var,
+            command=lambda: self._save_translation(traductor_ia=bool(self.ia_var.get())),
+            bg=CARD, fg=TEXT, selectcolor=BG, activebackground=CARD, activeforeground=TEXT,
+            font=("Segoe UI", 9), padx=0,
+        ).pack(anchor="w", pady=(self._s(4), 0))
+        tk.Label(
+            trans, textvariable=self.ia_text_var, height=2, anchor="nw",
+            bg=CARD, fg=MUTED, font=("Segoe UI", 8), wraplength=self._s(340), justify="left",
+        ).pack(anchor="w", fill=tk.X)
 
     def _make_pill(self, parent: tk.Widget, text: str) -> tk.Label:
         lbl = tk.Label(
@@ -811,6 +856,28 @@ class ChinoTVPanel:
         write_config(conf)
         self._refresh_awake_ui()
         self._update_tray_tooltip()
+
+    def _save_translation(self, **change) -> None:
+        """Pasa el ajuste al addon, que lo guarda y lo aplica enseguida."""
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{ADDON_PORT}/api/web/settings",
+            data=json.dumps(change).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                self._show_translation(json.loads(r.read().decode("utf-8")))
+        except (OSError, ValueError):
+            messagebox.showwarning("Chino TV", "Chino TV está apagado: no pude guardar el cambio. Tocá «Iniciar Chino TV» y probá de nuevo.")
+
+    def _show_translation(self, info: dict) -> None:
+        lang = info.get("idioma_traduccion") or info.get("idioma")
+        if not lang or "ia" not in info:  # un addon de una version anterior
+            return
+        self.lang_var.set(next(name for name, code in TRANSLATION_LANGS.items() if code == lang))
+        self.ia_var.set(info["ia"]["activa"])
+        self.ia_text_var.set(info["ia"]["texto"]["es"])
 
     def _toggle_autostart(self) -> None:
         want = bool(self.autostart_var.get())
@@ -1202,6 +1269,7 @@ class ChinoTVPanel:
         if addon_info and not self._start_reported:
             self._report_started()
         if addon_info:
+            self._show_translation(addon_info)
             self.pill_web.configure(text="● Chino TV activo", fg="#7ee787")
             self.web_btn.configure(text="Chino TV activo", state=tk.DISABLED)
         else:
