@@ -59,7 +59,7 @@ PORT = int(os.environ.get("PORT", "7010"))
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")
 OS_ADDON = "https://opensubtitles-v3.strem.io"
 CINEMETA = "https://v3-cinemeta.strem.io"
-VERSION = "2.14.0"
+VERSION = "2.15.0"
 DATA_VERSION = 3  # cambiarlo invalida la cache de subtitulos procesados
 LANG = "zho"  # codigo ISO real: la tele lo muestra dentro del grupo "Chino / 中文"
 
@@ -1266,8 +1266,8 @@ def ia_notice(d, lang):
         return ""
     m = ia_minutes(n)
     if lang == "en":
-        return f"Zimu Subtitler: in about {m} minute{'s' * (m > 1)}, choose this subtitle again for a better translation."
-    return f"Zimu Subtitler: en unos {m} minuto{'s' * (m > 1)}, volvé a elegir este subtítulo y va a estar mejor traducido."
+        return f"Zimu Subtitler: in about {f'{m} minutes' if m > 1 else 'a minute'} the translation will be better: go back a little or choose this subtitle again."
+    return f"Zimu Subtitler: en {f'unos {m} minutos' if m > 1 else 'un minuto'} va a estar mejor traducido: retrocedé un poco o volvé a elegir este subtítulo."
 
 
 def ia_estado():

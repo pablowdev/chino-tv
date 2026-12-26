@@ -292,7 +292,7 @@ def realdebrid_texts(rd: dict) -> tuple[str, str]:
     if rd.get("codigo"):
         return "Cancelar", f"Entrá con tu cuenta en la página que se abrió y aceptá. Código: {rd['codigo']}"
     notes = {"vencido": "El código venció. Probá de nuevo.", "cortado": "RealDebrid se desconectó. Volvé a conectarlo."}
-    return "Conectar RealDebrid", notes.get(rd.get("aviso") or "", "Si usás RealDebrid, conectalo para que esta PC encuentre el video.")
+    return "Conectar RealDebrid", notes.get(rd.get("aviso") or "", "Opcional: si usás RealDebrid y lo conectás, esta PC escucha el video y acomoda también los más difíciles.")
 
 
 STREMIO_NOTES = {
@@ -1411,7 +1411,7 @@ class ChinoTVPanel:
         tk.Label(card, text="Películas y series con el subtítulo a tiempo", bg=CARD, fg=TEXT, font=("Segoe UI", 10, "bold")).pack(anchor="w")
         tk.Label(
             card,
-            text=f"En la tele, entrá en Subtítulos > {lang} y elegí «Zimu Subtitler»: esta PC escucha un poco del video y acomoda el subtítulo.",
+            text=f"En la tele, entrá en Subtítulos > {lang} y elegí «Zimu Subtitler»: va a tiempo con el video que estás mirando.",
             bg=CARD, fg=MUTED, font=("Segoe UI", 9), wraplength=self._s(356), justify="left",
         ).pack(anchor="w", pady=(self._s(2), self._s(6)))
         status = tk.StringVar()

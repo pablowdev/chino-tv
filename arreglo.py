@@ -2,15 +2,17 @@
 El arreglo de subtitulos de Zimu Subtitler: para cualquier pelicula o serie de Stremio, un subtitulo en el idioma del usuario que
 vaya a tiempo con lo que se oye. En Stremio es una opcion mas, dentro de "Español" (o "English").
 
-1. Apenas se elige, se entrega el subtitulo que coincide con la mayoria (por_mayoria): esta en segundos, pero no es seguro.
-2. De fondo, la PC lee unos pedazos del mismo video (fuente.py), los escucha con Whisper y busca esas frases en los subtitulos del
-   idioma que se habla: el que mejor va es la referencia (referencia). Con ella se acomoda el que esta en el idioma del usuario
-   (traduccion). Tarda cerca de un minuto; un cartel dice cuando volver a elegirlo.
-3. Si no hay ninguno en el idioma del usuario, traduce la referencia. Si no hay ninguno que vaya, escribe uno escuchando todo.
+1. Apenas se elige, y sin tocar el video: por el nombre del archivo se reconoce de que version es, y los subtitulos de esa misma
+   version, en cualquier idioma, dicen los tiempos (versiones). El que esta en el idioma del usuario se acomoda a esos (traduccion).
+2. Si se puede leer el video (con RealDebrid conectado, o si Stremio lo baja por torrent), de fondo se leen unos pedazos (fuente.py),
+   se escuchan con Whisper y se buscan esas frases en los subtitulos del idioma que se habla: el que mejor va es la referencia
+   (referencia). Es lo unico seguro del todo. Tarda cerca de un minuto.
+3. Si no hay ninguno en el idioma del usuario, traduce. Si no hay ninguno que vaya, escribe uno escuchando todo.
 """
 import bisect
 import collections
 import contextlib
+import functools
 import gc
 import hashlib
 import os
@@ -338,50 +340,112 @@ def es_latino(sub):
     return bool(re.search(r"lat(?:in|am|\b)|419|mex", f"{sub.get('subtitleFileName', '')} {sub.get('movieReleaseName', '')}", re.I))
 
 
-def por_mayoria(opciones):
-    """Sin poder escuchar el video: que subtitulos tienen los mismos tiempos entre si. Gana el grupo mas numeroso, y pesan mas los que
-    son de la misma version que el archivo. Devuelve la opcion que mejor representa a ese grupo, o None."""
-    opciones = sorted(opciones, key=lambda o: (-o.parecido, -len(o.lineas)))
-    for base in opciones[:3]:
-        firmas = []  # (opcion, cuanto hay que correrla en el minuto 2, y cuanto al final)
-        for o in opciones:
-            mapa, _, coincide = comparar(base.lineas, o.lineas) if o is not base else ([Tramo(0.0, 1.0, 0.0)], 0, 1.0)
-            if mapa and coincide >= 0.4:
-                fin = o.lineas[-1]["a"] / 1000
-                firmas.append((o, llevar(mapa, 120) - 120, llevar(mapa, fin) - fin))
-        if len(firmas) < max(2, len(opciones) / 3) and len(opciones) > 1:  # justo este es de otra version: que compare otro
-            continue
-        peso = lambda f: sum(0.3 + 5 * g[0].parecido ** 2 for g in firmas if abs(f[1] - g[1]) < 0.6 and abs(f[2] - g[2]) < 0.6)
-        return max(firmas, key=lambda f: (round(peso(f), 3), f[0].parecido))[0]
-    return opciones[0] if opciones else None
+# ---------------------------------------------------------------- de que version del video es cada subtitulo
+# Un mismo video circula en varias versiones: la del disco, la de cada servicio, una con otro corte. Casi todos los subtitulos dicen para
+# cual se hicieron, y los de una misma version tienen los mismos tiempos en cualquier idioma: si hay uno en noruego, ya se sabe como
+# acomodar el que esta en español, sin escuchar nada. Lo que se midio esta en docs/PROYECTO.md.
+FUENTES = {"disco": r"blu-?ray|\bb[dr]-?rip|\bbd-?remux|\bbdr?\b|\buhd\b", "web": r"\bweb(?:-?dl|-?rip)?\b|webdl|webrip", "dvd": r"dvd|\br5\b",
+           "tele": r"hdtv|pdtv|\bdsr\b|tv-?rip|satrip", "cine": r"\b(?:hd|hq)?cam(?:rip)?\b|telesync|\b(?:hd)?ts\b|telecine|\btc\b|screener|scr\b"}
+SERVICIOS = {"netflix": r"\bnf\b|netflix", "amazon": r"amzn|amazon", "disney": r"dsnp|disney", "hbo": r"hmax|\bmax\b|\bhbo\b", "apple": r"\batvp?\b|apple.?tv",
+             "hulu": r"\bhulu\b", "peacock": r"pcok|peacock", "paramount": r"\bpmtp\b|paramount", "itunes": r"\bit\b|itunes", "movies": r"(?<!hd[ ._-])\bma\b",
+             "crunchyroll": r"\bcr\b|crunchyroll", "stan": r"\bstan\b", "viki": r"\bviki\b", "viu": r"\bviu\b", "iqiyi": r"\biq\b|iqiyi", "wetv": r"wetv",
+             "bilibili": r"b-?global|bilibili"}
+EDICIONES = (r"extended|unrated|uncut|director'?s|theatrical|special[ ._-]edition|final[ ._-]cut|\bimax\b|remastered|criterion|open[ ._-]matte|hybrid|"
+             r"international[ ._-](?:version|cut)")
+DOBLADAS = r"\b(?:german|french|truefrench|vff|italian|ita|spanish|castellano|latino|korean|hindi|polish|russian|nordic|danish|swedish|dutch|japanese|chinese)\b"
+Pistas = collections.namedtuple("Pistas", "simple todo grupo fuentes servicios edicion doblada calidad")
+MISMA = 0.7  # desde que parecido se cree que es de la misma version
 
 
-# ---- ¿el subtitulo es de esta misma version del video?
-FUENTES = {"disco": r"blu-?ray|b[dr]-?rip|bdremux|\bremux|\bbdr?\b", "web": r"web-?dl|web-?rip|\bweb\b|\bnf\b|netflix|amzn|dsnp|hmax|atvp|\bmax\b|hulu|pcok|itunes",
-           "tele": r"hdtv|pdtv|dsr\b|tv-?rip|satrip", "dvd": r"dvd|r5\b"}
-SERVICIOS = r"\bnf\b|netflix|amzn|amazon|dsnp|disney|hmax|atvp|hulu|pcok|itunes"
-EDICIONES = r"extended|unrated|uncut|director'?s|theatrical|special[ ._-]edition|final[ ._-]cut|imax"
+@functools.lru_cache(maxsize=4096)
+def pistas(nombre):
+    """Lo que el nombre de un archivo dice de su version: "Peli.2024.1080p.AMZN.WEB-DL.H.264-FLUX.mkv", o "[Grupo] Peli [1080p NF]" en los de anime."""
+    n = re.sub(r"\.(?:srt|ass|sub|mkv|mp4|avi|m4v|ts)$", "", (nombre or "").strip(), flags=re.I)
+    adelante = re.match(r"\[([^\]]{2,25})\](?=[^\[(]*[a-z]{2})", n, re.I)  # pero "[REC] (2007)" es el titulo
+    m = re.compile(r"(?:19|20)\d\d|s\d\d?e\d\d|\b\d{3,4}p\b|\[", re.I).search(n, adelante.end() if adelante else 1)
+    cola = n[m.start():] if m else ""  # sin el titulo: "Mad Max" no es de Max
+    hay = lambda que, donde=cola: frozenset(re.sub(r"[\W_]", "", x.lower()) for x in re.findall(que, donde, re.I))
+    de = lambda cuales: frozenset(k for k, que in cuales.items() if re.search(que, cola, re.I))
+    grupos = [x[1].lower() for x in (re.search(r"-\s?([a-z0-9]{2,20})(?:[\[(][^\])]*[\])]|_[a-z]{2,12})*$", n, re.I), adelante) if x]
+    grupos = [x for x in grupos if not re.fullmatch(r"dl|rip|ray|web|hd|ma|es|cc|sdh|\d+p?|[xh]?26[45]|(?:s\d+)?(?:e\d+)?", x)]
+    grupo = "yts" if re.search(r"\byts\b|\byify\b", n, re.I) else (grupos or [""])[0]
+    servicios = de(SERVICIOS)
+    return Pistas(nombre_simple(n), n, grupo, de(FUENTES) or (frozenset({"web"}) if servicios else frozenset()), servicios, hay(EDICIONES, n), hay(DOBLADAS),
+                  hay(r"\b(?:480|720|1080|2160)p\b"))
 
 
 def parecido(nombre, sub):
     """De 0 a 1: cuanto se parece el nombre del archivo que se mira al de la version para la que se hizo el subtitulo."""
-    otro = " ".join(str(sub.get(k) or "") for k in ("movieReleaseName", "subtitleFileName", "releaseGroup", "releaseFormat", "releaseOther"))
-    if not nombre or not otro.strip():
-        return 0.0
-    nota, hay = 0.0, lambda que, donde: {x.lower() for x in re.findall(que, donde, re.I)}
-    a, b = ({f for f, que in FUENTES.items() if re.search(que, x, re.I)} for x in (nombre, otro))
-    nota += 0.3 if a & b else -0.2 if a and b else 0
-    if hay(SERVICIOS, nombre) & hay(SERVICIOS, otro):
-        nota += 0.1
-    if hay(EDICIONES, nombre) != hay(EDICIONES, otro):
-        nota -= 0.2
-    grupo = re.search(r"-\s?([A-Za-z0-9]{2,20})(?:\[[^\]]*\])?(?:\.\w{2,4})?$", nombre)
-    if grupo and re.search(rf"\b{re.escape(grupo[1])}\b", otro, re.I):
+    p, q, q2 = (pistas(x or "") for x in (nombre, sub.get("movieReleaseName"), sub.get("subtitleFileName")))
+    if p.simple in (q.simple, q2.simple) and (p.fuentes or p.calidad):  # "Parasite.mkv" no dice de que version es
+        return 1.0
+    fuentes, servicios = q.fuentes or q2.fuentes, q.servicios | q2.servicios
+    nota = 0.25 if p.fuentes & fuentes else -0.3 if p.fuentes and fuentes else 0.0
+    if p.grupo and (p.grupo in (q.grupo, q2.grupo) or (len(p.grupo) > 2 and re.search(rf"\b{re.escape(p.grupo)}\b", f"{q.todo} {sub.get('releaseGroup') or ''}", re.I))):
         nota += 0.5
-    elif nombre_simple(nombre) and nombre_simple(nombre) == nombre_simple(sub.get("movieReleaseName")):
-        nota += 0.5
-    calidad = hay(r"\b(?:480|720|1080|2160)p\b", nombre) & hay(r"\b(?:480|720|1080|2160)p\b", otro)
-    return max(0.0, min(1.0, nota + (0.1 if calidad else 0)))
+    if p.servicios and servicios:
+        nota += 0.2 if p.servicios & servicios else -0.1
+    nota -= 0.1 * (p.edicion != q.edicion) + 0.1 * (p.doblada != q.doblada)
+    return max(0.0, min(0.95, nota + 0.05 * bool(p.calidad & q.calidad)))
+
+
+def comienzos(lineas):
+    import numpy as np
+
+    return np.array(sorted({c["a"] for c in lineas}), float) / 1000
+
+
+def a_la_par(a, b):
+    """Si dos subtitulos (ver comienzos) van juntos toda la pelicula: cuantos segundos despues empiezan las lineas de `b`, o None. Es mil
+    veces mas rapido que comparar(), que ademas encuentra los corridos."""
+    import numpy as np
+
+    if min(len(a), len(b)) < 30:
+        return None
+    k = np.clip(np.searchsorted(a, b), 1, len(a) - 1)
+    d = np.where(np.abs(b - a[k - 1]) < np.abs(b - a[k]), b - a[k - 1], b - a[k])  # hasta la mas cercana
+    corre, juntas = [], []
+    for x in np.array_split(d, max(3, min(8, len(b) // 40))):  # en cada parte de la pelicula
+        votos, bordes = np.histogram(x, bins=np.arange(-1.05, 1.06, 0.1))
+        cerca = x[np.abs(x - bordes[int(np.convolve(votos, np.ones(5), "same").argmax())] - 0.05) < 0.3]
+        corre.append(float(np.median(cerca)) if len(cerca) else 9.0)
+        juntas.append(len(cerca) / len(x))
+    medio = float(np.median(corre))
+    parejo = np.mean([abs(x - medio) < 0.35 for x in corre])
+    return medio if abs(medio) <= 0.6 and parejo >= 0.75 and np.median(juntas) >= 0.45 else None
+
+
+# lineas: con los tiempos de esa version. parte: de 0 a 1, cuanto pesa entre todas. segura: hay con que creer que es la del video
+Version = collections.namedtuple("Version", "lineas parte segura")
+
+
+def versiones(opciones):
+    """Sin escuchar el video: junta los subtitulos que tienen los mismos tiempos, en cualquier idioma, y devuelve una Version por grupo,
+    primero la que mas probablemente sea la del video. Pesan mucho mas los que se hicieron para una version que se llama como el archivo."""
+    peso, cuando = lambda o: 0.15 + 6 * o.parecido ** 2, {id(o): comienzos(o.lineas) for o in opciones}
+    libres, grupos = sorted(opciones, key=lambda o: (-o.parecido, -len(o.lineas))), []
+    while libres:
+        base, juntos, resto = libres[0], [], []
+        for o in libres:
+            corre = 0.0 if o is base else a_la_par(cuando[id(base)], cuando[id(o)])
+            if corre is None:
+                resto.append(o)
+            else:
+                juntos.append((corre, peso(o), o))
+        grupos.append((sum(p for _, p, _ in juntos), juntos))
+        libres = resto
+    grupos.sort(key=lambda g: -g[0])
+    total, out = sum(p for p, _ in grupos), []
+    for pesa, juntos in grupos:
+        va, medio = 0.0, 0.0
+        for corre, p, _ in sorted(juntos, key=lambda x: x[0]):  # adentro de un grupo hay decimas de diferencia: lo del medio
+            va, medio = va + p, corre
+            if va >= pesa / 2:
+                break
+        lineas = [{**c, "a": c["a"] + round(medio * 1000), "b": c["b"] + round(medio * 1000)} for c in juntos[0][2].lineas]
+        misma = max(o.parecido for _, _, o in juntos) >= MISMA
+        out.append(Version(lineas, pesa / total, (misma and pesa >= 0.6 * total) or (len(juntos) >= 4 and pesa >= 0.9 * total)))
+    return out
 
 
 def donde_escuchar(lineas, dura, cuantos, largo):
@@ -427,36 +491,39 @@ def lengua(codigo):
 Z = "Zimu Subtitler: "
 AVISOS = {
     "es": {
-        "escuchando": Z + "estoy escuchando el video para poner este subtítulo a tiempo. En un minuto volvé a elegirlo.",
-        "preparando": Z + "estoy preparando este subtítulo. En un minuto volvé a elegirlo.",
-        "traduciendo": Z + "no hay subtítulos en español, así que los estoy traduciendo. En un minuto volvé a elegir este.",
-        "escribiendo": Z + "ningún subtítulo sirve para este video, así que lo estoy escribiendo mientras lo escucho. En {n} minutos volvé a elegir este.",
-        "sigue": Z + "hasta acá llegué por ahora. Volvé a elegir este subtítulo para seguir.",
-        "mejor": Z + "en unos {n} minutos volvé a elegir este subtítulo y va a estar mejor traducido.",
-        "sin_cuenta": Z + "no pude escuchar este video, así que elegí el subtítulo que coincide con la mayoría. Si usás RealDebrid, "
-                          "conectalo en Zimu Subtitler de tu PC para que quede a tiempo.",
-        "otra_conexion": Z + "no puedo escuchar este video porque tu PC está en otra conexión a internet. Elegí el subtítulo que coincide con la mayoría.",
-        "no_encontrado": Z + "no encontré este video en tu RealDebrid, así que elegí el subtítulo que coincide con la mayoría.",
-        "no_pude": Z + "no pude escuchar este video, así que elegí el subtítulo que coincide con la mayoría.",
+        "escuchando": Z + "estoy escuchando el video para poner este subtítulo a tiempo. En un minuto, retrocedé un poco o volvé a elegirlo.",
+        "preparando": Z + "estoy preparando este subtítulo. En un minuto, retrocedé un poco o volvé a elegirlo.",
+        "traduciendo": Z + "no hay subtítulos en español, así que los estoy traduciendo. En un minuto, retrocedé un poco o volvé a elegir este.",
+        "escribiendo": Z + "ningún subtítulo sirve para este video, así que lo estoy escribiendo mientras lo escucho. En {n} minutos, retrocedé un poco "
+                           "o volvé a elegir este.",
+        "sigue": Z + "hasta acá llegué por ahora. Para seguir, retrocedé un poco o volvé a elegir este subtítulo.",
+        "mejor": Z + "en unos {n} minutos va a estar mejor traducido: retrocedé un poco o volvé a elegir este subtítulo.",
+        "sin_cuenta": Z + "puede que este subtítulo no vaya a tiempo. Si usás RealDebrid, conectalo en Zimu Subtitler de tu PC y lo acomodo "
+                          "escuchando el video.",
+        "otra_conexion": Z + "puede que este subtítulo no vaya a tiempo. No puedo escuchar el video, porque tu PC está en otra conexión a internet.",
+        "no_encontrado": Z + "puede que este subtítulo no vaya a tiempo. No encontré el video en tu RealDebrid para escucharlo.",
+        "no_pude": Z + "puede que este subtítulo no vaya a tiempo. No pude escuchar el video para acomodarlo.",
         "no_coincide": Z + "ningún subtítulo coincide con este video. Este es el más parecido.",
         "nada": Z + "no hay subtítulos para este video, y no pude escucharlo para escribirlos.",
         "nada_sin_cuenta": Z + "no hay subtítulos para este video. Si usás RealDebrid, conectalo en Zimu Subtitler de tu PC y los escribo escuchándolo.",
+        "nada_ocupado": Z + "ahora no puedo bajar los subtítulos. En unos minutos, retrocedé un poco o volvé a elegir este.",
     },
     "en": {
-        "escuchando": Z + "I'm listening to the video to put this subtitle on time. Choose it again in a minute.",
-        "preparando": Z + "I'm preparing this subtitle. Choose it again in a minute.",
-        "traduciendo": Z + "there are no English subtitles, so I'm translating them. Choose this one again in a minute.",
-        "escribiendo": Z + "no subtitle works for this video, so I'm writing it while I listen. Choose this one again in {n} minutes.",
-        "sigue": Z + "this is as far as I got. Choose this subtitle again to continue.",
-        "mejor": Z + "in about {n} minutes, choose this subtitle again for a better translation.",
-        "sin_cuenta": Z + "I couldn't listen to this video, so I chose the subtitle that matches most of the others. If you use RealDebrid, "
-                          "connect it in Zimu Subtitler on your PC to put it on time.",
-        "otra_conexion": Z + "I can't listen to this video because your PC is on another internet connection. I chose the subtitle that matches most of the others.",
-        "no_encontrado": Z + "I couldn't find this video in your RealDebrid, so I chose the subtitle that matches most of the others.",
-        "no_pude": Z + "I couldn't listen to this video, so I chose the subtitle that matches most of the others.",
+        "escuchando": Z + "I'm listening to the video to put this subtitle on time. In a minute, go back a little or choose it again.",
+        "preparando": Z + "I'm preparing this subtitle. In a minute, go back a little or choose it again.",
+        "traduciendo": Z + "there are no English subtitles, so I'm translating them. In a minute, go back a little or choose this one again.",
+        "escribiendo": Z + "no subtitle works for this video, so I'm writing it while I listen. In {n} minutes, go back a little or choose this one again.",
+        "sigue": Z + "this is as far as I got. To continue, go back a little or choose this subtitle again.",
+        "mejor": Z + "in about {n} minutes the translation will be better: go back a little or choose this subtitle again.",
+        "sin_cuenta": Z + "this subtitle may not be on time. If you use RealDebrid, connect it in Zimu Subtitler on your PC and I'll fix it by "
+                          "listening to the video.",
+        "otra_conexion": Z + "this subtitle may not be on time. I can't listen to the video, because your PC is on another internet connection.",
+        "no_encontrado": Z + "this subtitle may not be on time. I couldn't find the video in your RealDebrid to listen to it.",
+        "no_pude": Z + "this subtitle may not be on time. I couldn't listen to the video to fix it.",
         "no_coincide": Z + "no subtitle matches this video. This is the closest one.",
         "nada": Z + "there are no subtitles for this video, and I couldn't listen to it to write them.",
         "nada_sin_cuenta": Z + "there are no subtitles for this video. If you use RealDebrid, connect it in Zimu Subtitler on your PC and I'll write them while I listen.",
+        "nada_ocupado": Z + "I can't download the subtitles right now. In a few minutes, go back a little or choose this one again.",
     },
 }
 
@@ -552,12 +619,14 @@ def con_avisos(lineas, aviso, cada, hasta=0, desde=0):
 
 # ---------------------------------------------------------------- el servicio
 VERSION = 1  # cambiarlo vuelve a hacer los que estaban listos
+FRENO = 600  # segundos sin bajar nada cuando OpenSubtitles pide parar
 ESPERA = 5.0  # lo que se hace esperar a la tele: a los 8 segundos se rinde
 MB_POR_PEDAZO = 45
 APURO = 45  # segundos que se le dedican, como mucho, a ubicar los cortes
 EN_DUDA = 6  # lineas entre los dos pedazos que rodean a un corte: con esas pocas ya no se busca mas
-# Lo que no se guarda en el disco.  desde: la direccion del que mira; probado: cuando se intento sin exito, y a_pedido: si fue eligiendolo
-DE_AHORA = {"desde": "?", "elegido": 0, "paso": "", "motivo": "", "rapido": False, "probado": 0, "a_pedido": False, "cedio": False}
+# Lo que no se guarda en el disco.  desde: la direccion del que mira; probado: cuando se intento sin exito, y a_pedido: si fue eligiendolo;
+# rapido: ya se miro que version es, y frenado: sin poder bajar todo, asi que hay que mirarlo de nuevo
+DE_AHORA = {"desde": "?", "elegido": 0, "paso": "", "motivo": "", "rapido": False, "frenado": False, "probado": 0, "a_pedido": False, "cedio": False}
 
 
 class Cede(Exception):
@@ -572,7 +641,7 @@ class Arreglos:
         self.rd = rd or fuente.RealDebrid(os.path.join(srv.DATOS, "realdebrid.json"), srv.log)
         self._cond = threading.Condition(threading.RLock())
         self._fichas, self._cola, self._haciendo, self._ultima = {}, [], "", ""  # la cola, de menor a mayor apuro
-        self._rapidos, self._subs = set(), collections.OrderedDict()
+        self._rapidos, self._subs, self._frenado = set(), collections.OrderedDict(), 0.0
         self._hilo = None
         self.rd.al_conectar = self._prepararse
         self._uso = srv.read_json(os.path.join(self.carpeta, "uso.json")) or {}
@@ -588,16 +657,18 @@ class Arreglos:
                 d = self.srv.read_json(os.path.join(self.carpeta, clave + ".json"))
                 if d:
                     r = self._nueva(clave, *(d.get(k) for k in ("kind", "vid", "nombre", "bytes", "idioma")))
-                    if d.get("v") == VERSION:
-                        r.update(d, paso="listo" if d["listo"] else "", rapido=bool(d["lineas"]))
+                    if d.get("v") == VERSION and d["como"] != "mayoria":  # hasta la 2.14.0 se elegia el que coincidia con mas
+                        # si no era seguro, se vuelve a mirar: a los estrenos les van subiendo subtitulos
+                        r.update(d, paso="listo" if d["listo"] else "", rapido=d["como"] not in ("", "version") or bool(d.get("segura")))
                     self._fichas[clave] = r
             return r
 
     @staticmethod
     def _nueva(clave, kind, vid, nombre, bytes_, idioma):
-        # como: "" / "mayoria" / "a_tiempo" (lineas) o "traducido" / "escrito" (el texto va en otro archivo, que la IA completa)
+        # como: "" / "version" (sin escuchar) / "a_tiempo" (lineas) o "traducido" / "escrito" (el texto va en otro archivo, que la IA completa)
+        # segura: se reconocio de que version es el video, y no hace falta avisar nada
         return {"v": VERSION, "clave": clave, "kind": kind, "vid": vid, "nombre": nombre, "bytes": bytes_ or 0, "idioma": idioma, "titulo": "",
-                "listo": False, "como": "", "archivo": "", "lineas": [], "hasta": 0, "chino": None, "escuchado": False, **DE_AHORA}
+                "listo": False, "como": "", "segura": False, "archivo": "", "lineas": [], "hasta": 0, "chino": None, "escuchado": False, **DE_AHORA}
 
     def _poner(self, r, guardar=False, **cambios):
         with self._cond:
@@ -638,7 +709,8 @@ class Arreglos:
         return clave
 
     def pedir(self, clave, desde):
-        """El subtitulo, para entregar ya mismo: el definitivo si esta, y si no lo mejor que haya, con un cartel. None si no se conoce."""
+        """El subtitulo, para entregar ya mismo: el definitivo si esta, y si no lo mejor que haya, con un cartel. None si no se conoce.
+        La tele lo vuelve a pedir sola cada vez que se adelanta o se retrocede el video: asi le llega el definitivo."""
         r = self._ficha(clave)
         if r is None:
             return None
@@ -649,7 +721,7 @@ class Arreglos:
             self._empezar(r, elegido=True)
             fin = time.time() + ESPERA
             with self._cond:
-                while time.time() < fin and not r["listo"] and not (r["rapido"] and r["paso"] not in ("", "buscando")):
+                while time.time() < fin and not r["listo"] and not (r["rapido"] and (r["segura"] or r["paso"] not in ("", "buscando"))):
                     self._cond.wait(max(0.01, fin - time.time()))
         return self._mostrar(r)
 
@@ -686,7 +758,8 @@ class Arreglos:
             if self._hilo is None:
                 self._hilo = threading.Thread(target=self._trabajar, daemon=True)
                 self._hilo.start()
-            if clave not in self._rapidos and not r["rapido"]:
+            if clave not in self._rapidos and (not r["rapido"] or (r["frenado"] and time.time() > self._frenado)):
+                r["rapido"] = False
                 self._rapidos.add(clave)
                 threading.Thread(target=self._rapido, args=(r,), daemon=True).start()
             if elegido:
@@ -743,12 +816,18 @@ class Arreglos:
     def _hay(self, r):
         return {lengua(s.get("lang")) for s in self.srv.os_list(r["kind"], r["vid"]) if not self.srv.is_forced(s)} - {""}
 
+    def _lista(self, r):
+        """[(parecido, subtitulo)], primero los hechos para una version del video que se llame como el archivo."""
+        subs = [s for s in self.srv.os_list(r["kind"], r["vid"]) if not self.srv.is_forced(s)]
+        return sorted(((parecido(r["nombre"], s), s) for s in subs), key=lambda x: -x[0])
+
     def _opciones(self, r, leng, cuantos=8):
-        """Los subtitulos en ese idioma, bajados: primero los hechos para una version del video que se llame parecido."""
-        subs = [s for s in self.srv.os_list(r["kind"], r["vid"]) if lengua(s.get("lang")) == leng and not self.srv.is_forced(s)]
-        con_nota = sorted(((parecido(r["nombre"], s), s) for s in subs), key=lambda x: -x[0])[:cuantos]
+        """Los subtitulos en ese idioma, bajados."""
+        return self._bajados([x for x in self._lista(r) if lengua(x[1].get("lang")) == leng][:cuantos])
+
+    def _bajados(self, con_nota):
         with ThreadPoolExecutor(4) as h:
-            lineas = list(h.map(lambda x: self._bajar(x[1]["url"], leng), con_nota))
+            lineas = list(h.map(lambda x: self._bajar(x[1]["url"], lengua(x[1].get("lang"))), con_nota))
         out, vistos = [], set()
         for (nota, s), x in zip(con_nota, lineas):
             huella = tuple((c["a"], c["lines"][0]) for c in x[5:40])
@@ -757,16 +836,40 @@ class Arreglos:
                 out.append(Opcion(s, x, nota))
         return out
 
+    def _versiones(self, r):
+        """Los tiempos que puede tener el video, sin escucharlo: ver versiones(). Con pocos subtitulos suele alcanzar; si no, baja mas."""
+        lista, out = self._lista(r), []
+        suyas = [x for x in lista if lengua(x[1].get("lang")) == r["idioma"]][:7]
+        for cuantos in (6, 16):
+            van, mas = collections.Counter(), []
+            for nota, s in lista:  # que no sean todos de un mismo idioma, ni el mismo subtitulo subido varias veces
+                leng, cual = lengua(s.get("lang")), pistas(s.get("movieReleaseName") or "").simple or s["url"]
+                if van[leng] < 3 and not van[leng, cual]:
+                    van.update((leng, (leng, cual)))
+                    mas.append((nota, s))
+                    if len(mas) == cuantos:
+                        break
+            ya = {s["url"] for _, s in suyas}
+            out = versiones(self._bajados(suyas + [x for x in mas if x[1]["url"] not in ya]))
+            if len(lista) <= cuantos or (out and out[0].segura):
+                break
+        return out
+
     def _bajar(self, url, leng):
         with self._cond:
             if url in self._subs:
                 self._subs.move_to_end(url)
                 return self._subs[url]
         srv = self.srv
+        if time.time() < self._frenado:
+            return []
         try:
             x = sin_propaganda(srv.parse_srt(getattr(srv.download, "__wrapped__", srv.download)(url)))
         except Exception as e:  # uno que no baja no frena a los demas
-            srv.log("Subtítulo a tiempo: uno no bajó:", type(e).__name__)
+            codigo = getattr(getattr(e, "response", None), "status_code", 0)
+            srv.log("Subtítulo a tiempo: uno no bajó:", type(e).__name__, codigo or "")
+            if codigo in (403, 429):  # OpenSubtitles frena a esta conexion por pedir mucho: insistir lo alarga
+                self._frenado = time.time() + FRENO
             return []
         if leng == "zh":  # todo en simplificado, y sin el ingles que traen algunos
             t2s = srv.tools()["t2s"].convert
@@ -782,26 +885,22 @@ class Arreglos:
     # ---- 1. enseguida, sin el video
     def _rapido(self, r):
         try:
-            suyo, t0 = r["idioma"], time.time()
-            suyas = self._opciones(r, suyo, 7)
-            otras = self._opciones(r, "en", 5) if suyo != "en" else []
-            mejor = por_mayoria(suyas + otras) if suyas else None
-            if mejor is None:
-                return
-            lineas, sub = mejor.lineas, mejor.sub
-            if not any(mejor is o for o in suyas):
-                t = traduccion(mejor.lineas, suyas)
-                lineas, sub = (mover(t[0].lineas, t[1]), t[0].sub) if t else (suyas[0].lineas, suyas[0].sub)
+            t0, vs, suyas = time.time(), self._versiones(r), self._opciones(r, r["idioma"], 7)
+            va = next(((v, *t) for v in vs for t in [traduccion(v.lineas, suyas)] if t), None)
+            sub, lineas = (va[1].sub, mover(va[1].lineas, va[2])) if va else (suyas[0].sub, suyas[0].lineas) if suyas else ({}, [])
+            segura = bool(va) and va[0] is vs[0] and va[0].segura
             with self._cond:
-                if not r["como"]:
-                    self._poner(r, como="mayoria", lineas=plano(lineas), archivo=sub.get("subtitleFileName") or "")
-            self.srv.log(f"Subtítulo a tiempo: {r['vid']}: por mayoría entre {len(suyas)}+{len(otras)}, {time.time() - t0:.1f}s")
+                if lineas and r["como"] in ("", "version"):
+                    self._poner(r, guardar=True, como="version", segura=segura, lineas=plano(lineas), archivo=sub.get("subtitleFileName") or "")
+            if vs:
+                self.srv.log(f"Subtítulo a tiempo: {r['vid']}: por la versión, {'seguro' if segura else 'dudoso'} ({vs[0].parte:.0%}, entre {len(vs)}), "
+                             f"{time.time() - t0:.1f}s")
         except Exception as e:
             self.srv.log("Subtítulo a tiempo: sin el rápido:", repr(e)[:200])
         finally:
             with self._cond:
                 self._rapidos.discard(r["clave"])
-                self._poner(r, rapido=True)
+                self._poner(r, rapido=True, frenado=time.time() < self._frenado and not r["segura"])
 
     # ---- 2. con el video
     def _hacer(self, r):
@@ -827,11 +926,16 @@ class Arreglos:
         with self._cond:
             while not r["rapido"]:
                 self._cond.wait(30)
-        if pedido and not r["lineas"] and not r["como"]:  # no hay ninguno en el idioma del usuario: se traduce el que coincide con la mayoria
-            for leng in ("en", "zh", *sorted(self._hay(r) - {"en", "zh"})):
-                mejor = por_mayoria(self._opciones(r, leng)) if leng != r["idioma"] else None
-                if mejor and self._traducir(r, mejor.lineas, leng):
+        if pedido and not r["como"]:  # no hay ninguno en el idioma del usuario: se traduce uno, con los tiempos que mas probablemente sean
+            vs = self._versiones(r)
+            for leng in ("en", "zh", *sorted(self._hay(r) - {"en", "zh", r["idioma"]})):
+                suyas = self._opciones(r, leng) if vs else []
+                t = traduccion(vs[0].lineas, suyas) if suyas else None
+                if suyas and self._traducir(r, mover(t[0].lineas, t[1]) if t else suyas[0].lineas, leng):
+                    self._poner(r, segura=bool(t) and vs[0].segura)
                     break
+        if r["frenado"] and not r["como"]:
+            motivo = "ocupado"
         if r["elegido"] and not pedido:  # lo eligio mientras tanto: ahora si, todo
             return self._hacer(r)
         srv.log(f"Subtítulo a tiempo: {titulo}: sin escuchar el video ({motivo}), {time.time() - t0:.0f}s")
@@ -1218,8 +1322,10 @@ class Arreglos:
             aviso, cada = dichos["escribiendo"].format(n=3), 60 if lineas else 20
         elif r["paso"] == "traduciendo":
             aviso, cada = dichos["traduciendo"], 20
+        elif lineas and r["segura"] and r["motivo"] != "no_coincide":  # se reconocio la version: va bien
+            pass
         elif r["paso"] == "no":
-            aviso, cada = (dichos[r["motivo"] or "no_pude"], 600) if lineas else (dichos.get("nada_" + r["motivo"], dichos["nada"]), 20)
+            aviso, cada = (dichos.get(r["motivo"], dichos["no_pude"]), 600) if lineas else (dichos.get("nada_" + r["motivo"], dichos["nada"]), 20)
             if lineas:  # despues de tres videos ya lo sabe
                 veces = self._uso.setdefault("avisos", {}).setdefault(r["motivo"] or "no_pude", [])
                 if r["clave"] not in veces and len(veces) < 3:
